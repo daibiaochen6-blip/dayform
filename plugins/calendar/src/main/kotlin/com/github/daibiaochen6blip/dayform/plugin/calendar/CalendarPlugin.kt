@@ -9,7 +9,6 @@ import com.github.daibiaochen6blip.dayform.core.api.nav.NavGroup
 import com.github.daibiaochen6blip.dayform.core.api.nav.NavigationEntry
 import com.github.daibiaochen6blip.dayform.core.api.nav.NavigationRegistrar
 import com.github.daibiaochen6blip.dayform.core.api.plugin.AbstractPlugin
-import com.github.daibiaochen6blip.dayform.core.api.plugin.Plugin
 import com.github.daibiaochen6blip.dayform.core.api.plugin.PluginId
 import com.github.daibiaochen6blip.dayform.core.api.plugin.PluginSupplier
 import com.github.daibiaochen6blip.dayform.core.api.plugin.Version
@@ -93,5 +92,5 @@ class CalendarPlugin : AbstractPlugin() {
 class CalendarPluginSupplier : PluginSupplier {
     override val pluginId: PluginId = PluginId(CalendarPlugin.ID)
     override val declaredVersion: String = "1.0.0"
-    override fun create(): Plugin = CalendarPlugin()
+    override fun create(): com.github.daibiaochen6blip.dayform.core.api.plugin.Plugin = CalendarPlugin()
 }

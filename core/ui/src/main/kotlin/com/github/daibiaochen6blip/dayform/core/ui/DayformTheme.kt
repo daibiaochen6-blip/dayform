@@ -79,6 +79,8 @@ fun DayformTheme(
         LocalAppearance provides appearance,
         LocalSurfaceStyle provides appearance.surfaceStyle,
     ) {
+        // MochiTheme 自己会按配色同步状态栏 / 导航栏图标明暗（systemBarAppearance 默认开），
+        // 这里不要重复设置，否则会和它的过渡动画抢同一个窗口控制器。
         MochiTheme(
             controller = controller,
             materials = materials,

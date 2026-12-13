@@ -248,16 +248,17 @@ fun SettingsScreen(
         Spacer(Modifier.height(40.dp))
     }
 
-    if (pickerOpen) {
-        LaunchedEffect(Unit) { pickerState.show() }
-        MochiColorPickerSheet(
-            state = pickerState,
-            color = Color(appearance.seedColor),
-            onColorChange = { color ->
-                engine.setSeedColor(color.toArgb().toLong() and 0xFFFFFFFFL)
-            },
-            title = "自定义主色",
-            onDismiss = { pickerOpen = false },
-        )
+    // 取色面板常驻组合，开关交给 sheet 状态，收起动画才播得完
+    LaunchedEffect(pickerOpen) {
+        if (pickerOpen) pickerState.show() else pickerState.hide()
     }
+    MochiColorPickerSheet(
+        state = pickerState,
+        color = Color(appearance.seedColor),
+        onColorChange = { color ->
+            engine.setSeedColor(color.toArgb().toLong() and 0xFFFFFFFFL)
+        },
+        title = "自定义主色",
+        onDismiss = { pickerOpen = false },
+    )
 }

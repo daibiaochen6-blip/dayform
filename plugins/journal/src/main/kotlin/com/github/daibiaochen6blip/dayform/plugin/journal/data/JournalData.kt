@@ -71,6 +71,10 @@ class JournalSqliteHandle(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    companion object {
+        const val NAMESPACE = "journal"
+    }
 }
 
 class JournalRepository(private val handle: JournalSqliteHandle) {
@@ -144,8 +148,4 @@ class JournalRepository(private val handle: JournalSqliteHandle) {
         createdAt = getLong(getColumnIndexOrThrow("created_at")),
         updatedAt = getLong(getColumnIndexOrThrow("updated_at")),
     )
-
-    companion object {
-        const val NAMESPACE = "journal"
-    }
 }

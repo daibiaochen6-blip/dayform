@@ -74,6 +74,10 @@ class CalendarSqliteHandle(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    companion object {
+        const val NAMESPACE = "calendar"
+    }
 }
 
 class CalendarRepository(private val handle: CalendarSqliteHandle) {
@@ -133,8 +137,4 @@ class CalendarRepository(private val handle: CalendarSqliteHandle) {
         colorArgb = getColumnIndexOrThrow("color_argb").let { if (isNull(it)) null else getLong(it) },
         createdAt = getLong(getColumnIndexOrThrow("created_at")),
     )
-
-    companion object {
-        const val NAMESPACE = "calendar"
-    }
 }

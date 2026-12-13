@@ -118,7 +118,7 @@ fun GrowthScreen(repository: GrowthRepository, agenda: AgendaService) {
 
     DfPage(
         title = "成长",
-        subtitle = "$rangeLabel的进展",
+        subtitle = "${rangeLabel}的进展",
         actions = {
             DfIconButton(
                 key = IconKeys.ADD,

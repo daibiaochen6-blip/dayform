@@ -110,6 +110,10 @@ class GrowthSqliteHandle(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    companion object {
+        const val NAMESPACE = "growth"
+    }
 }
 
 class GrowthRepository(private val handle: GrowthSqliteHandle) {
@@ -266,8 +270,4 @@ class GrowthRepository(private val handle: GrowthSqliteHandle) {
         target = getFloat(getColumnIndexOrThrow("target")),
         unit = getString(getColumnIndexOrThrow("unit")),
     )
-
-    companion object {
-        const val NAMESPACE = "growth"
-    }
 }
