@@ -102,6 +102,58 @@ jobs:
           echo "ANDROID_HOME=$ANDROID_HOME"
           java -version
 
+      # 单元测试：日期数学是日历 / 成长 / 任务三页共用的底座，必须独立可信
+      - name: Run unit tests
+        run: ./gradlew :core:api:test $GRADLE_ARGS
+
+      # 架构约束：编译能过不代表分层没被破坏，这里做机器可判定的硬检查
+      - name: Architecture constraints
+        run: |
+          set -e
+          fail=0
+
+          echo "== 1) core:api 必须保持纯 JVM（不得出现 Android / Compose 依赖）=="
+          if grep -rnE "^\s*import (android|androidx)\." \
+              core/api/src/main/kotlin --include='*.kt'; then
+            echo "::error title=core:api 不再是纯 JVM::契约层出现 Android 依赖，插件将无法脱离 Android 复用。"
+            fail=1
+          else
+            echo "OK"
+          fi
+
+          echo "== 2) 插件之间不得互相编译期依赖 =="
+          for src in plugins/*/src/main/kotlin; do
+            owner=$(echo "$src" | cut -d/ -f2)
+            [ -d "$src" ] || continue
+            for other in $(ls -d plugins/*/ | cut -d/ -f2); do
+              [ "$owner" = "$other" ] && continue
+              if grep -rn "dayform\.plugin\.$other\." "$src" --include='*.kt'; then
+                echo "::error title=插件互相依赖::插件 $owner 直接引用了插件 $other，应通过内核服务解耦。"
+                fail=1
+              fi
+            done
+          done
+          echo "OK"
+
+          echo "== 3) 每个主页面插件都必须提供固定的底栏入口 =="
+          for p in tasks calendar growth journal; do
+            f=$(ls plugins/$p/src/main/kotlin/com/github/daibiaochen6blip/dayform/plugin/$p/*Plugin.kt 2>/dev/null | head -n 1)
+            if [ -z "$f" ]; then
+              echo "::error title=缺少插件类::plugins/$p 里没有找到 *Plugin.kt。"
+              fail=1
+              continue
+            fi
+            grep -q "NavGroup.PRIMARY" "$f" || { echo "::error title=$p 未声明主入口::缺少 NavGroup.PRIMARY。"; fail=1; }
+            grep -q "pinned = true" "$f"   || { echo "::error title=$p 入口未固定::缺少 pinned = true。"; fail=1; }
+          done
+          echo "OK"
+
+          if [ "$fail" -ne 0 ]; then
+            echo "================ 架构约束未通过 ================"
+            exit 1
+          fi
+          echo "架构约束全部通过"
+
       # 真正的 APK 构建，不是 lint / 只编译 Kotlin
       - name: Build Debug APK
         run: ./gradlew assembleDebug $GRADLE_ARGS

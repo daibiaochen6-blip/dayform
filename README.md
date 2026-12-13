@@ -92,13 +92,24 @@ git status
 3. 页面底部 **Artifacts** 下载 `dayform-debug-apk`；
 4. 解压得到 `app-debug.apk`。
 
+## 验证
+
+云端流水线在构建前后各跑一道机器可判定的检查，避免"能编译就算好"：
+
+| 环节 | 内容 |
+| --- | --- |
+| 单元测试 | `./gradlew :core:api:test`，覆盖 `DayMath` 的基准点、互逆换算、闰年、周/月起点、相对日期文案 |
+| 架构约束 1 | `core:api` 必须是纯 JVM，出现 `android`/`androidx` import 即失败 |
+| 架构约束 2 | 插件之间不得互相 import，跨插件数据一律走内核 `AgendaService` |
+| 架构约束 3 | 四个页面插件都必须声明 `NavGroup.PRIMARY` + `pinned = true`，保证底栏固定四格 |
+
 ## 与初代相比的取舍
 
 1. **移除 KSP 代码生成**：Mochi 0.3.0 需要 Kotlin 2.3 工具链，KSP 版本矩阵与之一同升级风险高；supplier 改为每个插件手写一个 6 行的 `XxxPluginSupplier`，`PluginCatalog` 仍是显式清单，内核与 Plugin API 未变。
 2. **不再依赖 material3**：主题与组件全部来自 Mochi，避免两套主题共存。
 3. **插件从 2 个扩到 4 个**：原 `plugins/todo`、`plugins/sample` 删除，由 `tasks` / `calendar` / `growth` / `journal` 取代。
 4. **数据库仍是 SQLiteOpenHelper**：保留 `PluginDatabaseProvider` / `DatabaseHandle` 抽象，换 Room 时插件侧接口不变。
-5. **未实现** `verifyArchitecture` 等架构守护任务；`tooling:plugin-processor` 已移除。
+5. **架构守护改为流水线检查**：不再有 `verifyArchitecture` Gradle 任务（`tooling:plugin-processor` 已移除），分层约束放进 Actions 的 `Architecture constraints` 步骤，见上一节。
 
 ## 新增一个页面插件
 
