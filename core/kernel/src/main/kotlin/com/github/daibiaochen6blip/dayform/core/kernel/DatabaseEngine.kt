@@ -33,8 +33,13 @@ class DatabaseEngine(private val context: Context) {
     fun filePath(namespace: String): String =
         context.getDatabasePath(providers[namespace]?.fileName ?: "$namespace.db").absolutePath
 
+    /**
+     * 停用插件时只关闭句柄，但保留句柄对象本身。
+     * SQLiteOpenHelper 在 close() 之后再次访问会自动重开同一个文件，
+     * 因此插件重新启用时能直接恢复原数据，且内核与插件始终共用同一个句柄。
+     */
     fun close(namespace: String) {
-        runCatching { handles.remove(namespace)?.close() }
+        runCatching { handles[namespace]?.close() }
     }
 
     fun unregister(namespace: String) {
