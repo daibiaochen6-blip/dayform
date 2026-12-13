@@ -566,9 +566,9 @@ fun DfBarChart(
             labels.forEachIndexed { index, label ->
                 Text(
                     text = label,
-                    style = MochiTheme.textStyles.footnote,
+                    // mochi 的 Text 不接收 textAlign（对齐要写进 TextStyle）
+                    style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
                     color = if (index == highlightIndex) scheme.primary else scheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center,
                     modifier = Modifier.weight(1f),
                     maxLines = 1,
                 )
@@ -641,11 +641,13 @@ fun DfSheet(
     title: String? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    // 面板的进出都由 MochiSheetState 驱动：这里只管跟随 visible 调 show/hide。
+    // 不要在不可见时提前 return —— MochiSheet 内部靠 leaving 状态播放收起动画，
+    // 提前把它移出组合会让面板直接消失。
     val state = rememberMochiSheetState()
     LaunchedEffect(visible) {
         if (visible) state.show() else state.hide()
     }
-    if (!state.isVisible && !visible) return
     MochiSheet(state = state, modifier = modifier, onDismiss = onDismiss) {
         if (title != null) {
             Text(

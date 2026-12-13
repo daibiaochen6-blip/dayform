@@ -328,10 +328,11 @@ private fun MonthGrid(
             CalendarCells.forEach { label ->
                 Text(
                     text = label,
-                    style = MochiTheme.textStyles.footnote,
+                    style = MochiTheme.textStyles.footnote.copy(
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                    ),
                     color = MochiTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
-                    textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                 )
             }
         }
