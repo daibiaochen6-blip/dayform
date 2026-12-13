@@ -12,8 +12,9 @@ android {
         applicationId = "com.github.daibiaochen6blip.dayform"
         minSdk = 24
         targetSdk = 36
-        versionCode = 2
-        versionName = "1.1.0"
+        versionCode = 3
+        // 与 SettingsScreen 的 APP_VERSION 保持一致，避免两处数字打架
+        versionName = "1.2.0"
     }
 
     buildTypes {
