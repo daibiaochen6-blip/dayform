@@ -108,6 +108,10 @@ class TasksSqliteHandle(
     }
 
     override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+
+    companion object {
+        const val NAMESPACE = "tasks"
+    }
 }
 
 /**
@@ -239,10 +243,6 @@ class TasksRepository(private val handle: TasksSqliteHandle) {
         updatedAt = getLong(getColumnIndexOrThrow("updated_at")),
         doneAt = getColumnIndexOrThrow("done_at").let { if (isNull(it)) null else getLong(it) },
     )
-
-    companion object {
-        const val NAMESPACE = "tasks"
-    }
 }
 
 /** 把任务投影给内核的跨插件视图，供日历与成长读取。 */
