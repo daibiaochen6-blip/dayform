@@ -88,8 +88,5 @@ class PluginProcessor(
     }
 }
 
-private fun KSAnnotation.stringArgument(name: String): String? {
-    val declared = arguments.firstOrNull { it.name?.asString() == name }?.value as? String
-    if (declared != null) return declared
-    return defaultArguments().firstOrNull { it.name?.asString() == name }?.value as? String
-}
+private fun KSAnnotation.stringArgument(name: String): String? =
+    arguments.firstOrNull { it.name?.asString() == name }?.value as? String

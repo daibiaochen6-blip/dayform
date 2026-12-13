@@ -59,7 +59,7 @@ class NavigationManager {
             registered.values
                 .filter { it.visible }
                 .sortedWith(
-                    compareBy(
+                    compareBy<Registered>(
                         { it.entry.group.ordinal },
                         { it.entry.order },
                         { it.entry.title },
