@@ -156,7 +156,32 @@ jobs:
 
       # 真正的 APK 构建，不是 lint / 只编译 Kotlin
       - name: Build Debug APK
-        run: ./gradlew assembleDebug $GRADLE_ARGS
+        run: |
+          set -o pipefail
+          ./gradlew assembleDebug $GRADLE_ARGS 2>&1 | tee build.log
+
+      # 编译失败时把 Kotlin / AGP 的报错逐条变成注解（annotations）。
+      # 注解可以通过匿名 API 读到，无需下载日志或仓库权限，排查不用等下一次构建。
+      - name: Report compile errors
+        if: failure()
+        run: |
+          if [ ! -f build.log ]; then
+            echo "没有 build.log（构建未启动）"
+            exit 0
+          fi
+          count=$(grep -c -E '^e: ' build.log || true)
+          echo "Kotlin 编译错误条数: $count"
+          grep -E '^e: ' build.log | head -n 40 | while IFS= read -r line; do
+            msg=${line#e: }
+            echo "::error title=Kotlin 编译错误::$msg"
+          done
+          # 非 Kotlin 的失败（AGP、资源、依赖）单独标出来
+          grep -E 'FAILURE: Build failed|Execution failed for task|^> Task .* FAILED|Could not (resolve|find)|error: ' build.log \
+            | head -n 15 | while IFS= read -r line; do
+            echo "::error title=构建失败::$line"
+          done
+          echo "=============== 报错上下文 ==============="
+          grep -n -E '^e: |error:|FAILED|Execution failed|What went wrong' build.log | head -n 120
 
       - name: Verify APK output
         run: |
@@ -191,6 +216,7 @@ jobs:
         with:
           name: dayform-build-logs
           path: |
+            build.log
             **/build/reports/**
             **/build/outputs/logs/**
             gradle/wrapper/gradle-wrapper.properties
