@@ -301,7 +301,12 @@ class TasksSqliteHandle(
     private fun seedCategories(db: SQLiteDatabase) {
         val defaults = listOf("工作", "学习", "生活", "健康")
         defaults.forEachIndexed { index, name ->
-            db.execSQL("INSERT OR IGNORE INTO categories(name, sort) VALUES(?, ?)", arrayOf(name, index))
+            // 绑定参数混了 String 与 Int，数组元素类型显式写成 Any，
+            // 否则 arrayOf 会把 T 推成 Comparable & Serializable 的交集类型
+            db.execSQL(
+                "INSERT OR IGNORE INTO categories(name, sort) VALUES(?, ?)",
+                arrayOf<Any>(name, index),
+            )
         }
     }
 

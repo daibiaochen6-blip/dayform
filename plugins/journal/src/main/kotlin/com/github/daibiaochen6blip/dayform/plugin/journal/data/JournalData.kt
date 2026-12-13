@@ -143,7 +143,7 @@ class JournalSqliteHandle(
                         INSERT OR IGNORE INTO note_tags(note_id, tag_id)
                         SELECT ?, id FROM tags WHERE name = ?
                         """.trimIndent(),
-                        arrayOf(noteId, name),
+                        arrayOf<Any>(noteId, name),
                     )
                 }
             }
@@ -265,7 +265,7 @@ class JournalRepository(private val handle: JournalSqliteHandle) {
                     INSERT OR IGNORE INTO note_tags(note_id, tag_id)
                     SELECT ?, id FROM tags WHERE name = ?
                     """.trimIndent(),
-                    arrayOf(noteId, name),
+                    arrayOf<Any>(noteId, name),
                 )
             }
     }

@@ -120,12 +120,12 @@ private fun GrowthOverview(nav: TabNav, repository: GrowthRepository) {
             DfIconButton(
                 key = IconKeys.HEART,
                 contentDescription = "新建习惯",
-                onClick = { nav.push("$ROUTE_HABIT0") },
+                onClick = { nav.push("${ROUTE_HABIT}0") },
             )
             DfIconButton(
                 key = IconKeys.TARGET,
                 contentDescription = "新建目标",
-                onClick = { nav.push("$ROUTE_GOAL0") },
+                onClick = { nav.push("${ROUTE_GOAL}0") },
             )
         },
     ) {
@@ -180,7 +180,7 @@ private fun GrowthOverview(nav: TabNav, repository: GrowthRepository) {
                     title = "还没有习惯",
                     message = "加一个想坚持的习惯，之后每天打一次卡。",
                     iconKey = IconKeys.HEART,
-                    action = { DfTextButton(text = "新建习惯", onClick = { nav.push("$ROUTE_HABIT0") }) },
+                    action = { DfTextButton(text = "新建习惯", onClick = { nav.push("${ROUTE_HABIT}0") }) },
                 )
             }
         } else {
@@ -233,7 +233,7 @@ private fun GrowthOverview(nav: TabNav, repository: GrowthRepository) {
                 Column(Modifier.fillMaxWidth().padding(16.dp)) {
                     DfNote("还没有目标。目标有期限，也会完成，而不是一直挂在那里。")
                     Spacer(Modifier.height(6.dp))
-                    DfTextButton(text = "新建目标", onClick = { nav.push("$ROUTE_GOAL0") })
+                    DfTextButton(text = "新建目标", onClick = { nav.push("${ROUTE_GOAL}0") })
                 }
             }
         }
