@@ -30,6 +30,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
+    env:
+      # 本仓库为 SHA-256 对象格式（git rev-parse --show-object-format = sha256）。
+      # actions/checkout 内部执行 `git init` 时默认建 SHA-1 仓库，
+      # 再去 fetch SHA-256 的 commit 会报 "couldn't find remote ref <sha>"。
+      # 该变量让 checkout 建出同格式仓库，是当前唯一的最小修复。
+      # 若仓库日后迁移为 SHA-1，删除下面这行即可。
+      GIT_DEFAULT_HASH: sha256
+
     steps:
       - name: Checkout
         uses: actions/checkout@v4
