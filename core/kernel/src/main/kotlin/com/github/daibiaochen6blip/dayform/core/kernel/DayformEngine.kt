@@ -1,7 +1,10 @@
 package com.github.daibiaochen6blip.dayform.core.kernel
 
 import android.content.Context
-import com.github.daibiaochen6blip.dayform.core.api.event.ThemeChangedEvent
+import com.github.daibiaochen6blip.dayform.core.api.appearance.ColorSource
+import com.github.daibiaochen6blip.dayform.core.api.appearance.SurfaceStyle
+import com.github.daibiaochen6blip.dayform.core.api.appearance.TabLabelMode
+import com.github.daibiaochen6blip.dayform.core.api.appearance.ThemeMode
 import com.github.daibiaochen6blip.dayform.core.api.plugin.PluginId
 import com.github.daibiaochen6blip.dayform.core.api.plugin.PluginSupplier
 import com.github.daibiaochen6blip.dayform.core.eventbus.TypedEventBus
@@ -24,6 +27,12 @@ class DayformEngine(context: Context) {
     val navigation = NavigationManager()
     val uiState = UiStateHolder(appContext, settings)
 
+    /** 全局外观（明暗 / 取色 / 组件风格 / 底栏形态）。 */
+    val appearance = AppearanceState(settings)
+
+    /** 跨插件只读的日期视图。 */
+    val agenda = AgendaServiceImpl()
+
     private val manager = PluginManager(
         context = appContext,
         registry = registry,
@@ -33,6 +42,7 @@ class DayformEngine(context: Context) {
         bus = bus,
         tracker = tracker,
         uiHolder = uiState,
+        agenda = agenda,
     )
 
     val pluginInfos: StateFlow<List<PluginInfo>> = manager.infos
@@ -47,14 +57,31 @@ class DayformEngine(context: Context) {
 
     fun isEnabled(id: PluginId): Boolean = manager.isEnabled(id)
 
-    fun setDarkTheme(dark: Boolean) {
-        uiState.setDark(dark)
-        bus.publish(ThemeChangedEvent(dark = dark, sourcePluginId = PluginId(KERNEL_NAMESPACE)))
+    /* ---------------- 外观 ---------------- */
+
+    fun setThemeMode(mode: ThemeMode) = appearance.update { it.copy(themeMode = mode) }
+
+    fun setColorSource(source: ColorSource) = appearance.update { it.copy(colorSource = source) }
+
+    fun setSeedColor(argb: Long) = appearance.update {
+        it.copy(seedColor = argb, colorSource = ColorSource.CUSTOM)
     }
+
+    fun setSurfaceStyle(style: SurfaceStyle) = appearance.update { it.copy(surfaceStyle = style) }
+
+    fun setTabLabelMode(mode: TabLabelMode) = appearance.update { it.copy(tabLabelMode = mode) }
+
+    fun setTabAutoHide(autoHide: Boolean) = appearance.update { it.copy(tabAutoHide = autoHide) }
 
     fun getBooleanSetting(pluginId: PluginId, key: String, default: Boolean): Boolean =
         settings.getBoolean(pluginId.value, key, default)
 
     fun putBooleanSetting(pluginId: PluginId, key: String, value: Boolean) =
         settings.putBoolean(pluginId.value, key, value)
+
+    fun getStringSetting(pluginId: PluginId, key: String, default: String): String =
+        settings.getString(pluginId.value, key, default)
+
+    fun putStringSetting(pluginId: PluginId, key: String, value: String) =
+        settings.putString(pluginId.value, key, value)
 }

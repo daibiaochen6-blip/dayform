@@ -2,6 +2,7 @@ package com.github.daibiaochen6blip.dayform.core.kernel
 
 import android.content.Context
 import android.util.Log
+import com.github.daibiaochen6blip.dayform.core.api.agenda.AgendaService
 import com.github.daibiaochen6blip.dayform.core.api.event.KernelReadyEvent
 import com.github.daibiaochen6blip.dayform.core.api.event.PluginDisabledEvent
 import com.github.daibiaochen6blip.dayform.core.api.event.PluginEnabledEvent
@@ -27,6 +28,7 @@ class PluginManager(
     private val bus: TypedEventBus,
     private val tracker: SubscriptionTracker,
     private val uiHolder: UiStateHolder,
+    private val agenda: AgendaService,
 ) {
 
     private val kernelId = PluginId(KERNEL_NAMESPACE)
@@ -124,6 +126,7 @@ class PluginManager(
         permissions = PermissionManager(context),
         settings = NamespacedSettings(id, settings),
         ui = UiService(uiHolder, bus),
+        agenda = agenda,
         logger = AndroidLogger(id),
     )
 

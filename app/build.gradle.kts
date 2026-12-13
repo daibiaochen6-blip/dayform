@@ -6,14 +6,14 @@ plugins {
 
 android {
     namespace = "com.github.daibiaochen6blip.dayform"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.github.daibiaochen6blip.dayform"
         minSdk = 24
-        targetSdk = 35
-        versionCode = 1
-        versionName = "1.0.0"
+        targetSdk = 36
+        versionCode = 2
+        versionName = "1.1.0"
     }
 
     buildTypes {
@@ -34,6 +34,12 @@ android {
     buildFeatures {
         compose = true
     }
+
+    packaging {
+        resources {
+            excludes += "/META-INF/{AL2.0,LGPL2.1}"
+        }
+    }
 }
 
 kotlin {
@@ -47,9 +53,11 @@ dependencies {
     implementation(project(":core:kernel"))
     implementation(project(":core:ui"))
 
-    // 编译期插件清单：新增插件只需在这里加一行 + settings.gradle.kts 加模块
-    implementation(project(":plugins:sample"))
-    implementation(project(":plugins:todo"))
+    // 四个主页面各是一个插件；内核代码零改动，入口顺序由插件自己声明
+    implementation(project(":plugins:tasks"))
+    implementation(project(":plugins:calendar"))
+    implementation(project(":plugins:growth"))
+    implementation(project(":plugins:journal"))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -57,6 +65,5 @@ dependencies {
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
-    implementation(libs.compose.material3)
     debugImplementation(libs.compose.ui.tooling)
 }

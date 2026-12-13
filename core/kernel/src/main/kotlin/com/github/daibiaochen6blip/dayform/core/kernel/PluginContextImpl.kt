@@ -8,6 +8,7 @@ import android.os.Handler
 import android.os.Looper
 import android.util.Log
 import android.widget.Toast
+import com.github.daibiaochen6blip.dayform.core.api.agenda.AgendaService
 import com.github.daibiaochen6blip.dayform.core.api.context.PluginContext
 import com.github.daibiaochen6blip.dayform.core.api.database.DatabaseHandle
 import com.github.daibiaochen6blip.dayform.core.api.database.DatabaseRegistrar
@@ -173,6 +174,7 @@ class PluginContextImpl(
     override val permissions: PermissionService,
     override val settings: SettingsService,
     override val ui: UIService,
+    override val agenda: AgendaService,
     override val logger: Logger,
 ) : PluginContext
 

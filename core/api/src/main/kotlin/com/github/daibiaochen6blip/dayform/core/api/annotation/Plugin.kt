@@ -1,7 +1,8 @@
 package com.github.daibiaochen6blip.dayform.core.api.annotation
 
 /**
- * 编译期插件声明。KSP 处理器据此生成 PluginSupplier 实现。
+ * 编译期插件声明：给插件类一份自描述，便于检索与文档生成。
+ * 激活仍由 app 的 PluginCatalog 显式登记 PluginSupplier 完成。
  *
  * 注意：该注解与 [com.github.daibiaochen6blip.dayform.core.api.plugin.Plugin] 接口同名，
  * 因此放在独立的 annotation 包中，避免与接口冲突。

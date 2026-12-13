@@ -31,6 +31,11 @@ data class NavigationEntry(
     val order: Int = 100,
     val entryPoint: EntryPoint = EntryPoint.NAV_BAR,
     val parentRoute: String? = null,
+    /**
+     * 固定入口：属于应用的四个主页面之一，不可在设置里停用。
+     * 内核据此保证底栏始终是固定的四格，不会因为插件状态变化而增删。
+     */
+    val pinned: Boolean = false,
 )
 
 /** 插件注册导航入口的唯一通道。 */

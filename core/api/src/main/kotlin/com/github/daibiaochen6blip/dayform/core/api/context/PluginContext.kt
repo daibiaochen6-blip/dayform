@@ -1,5 +1,6 @@
 package com.github.daibiaochen6blip.dayform.core.api.context
 
+import com.github.daibiaochen6blip.dayform.core.api.agenda.AgendaService
 import com.github.daibiaochen6blip.dayform.core.api.plugin.PluginId
 import com.github.daibiaochen6blip.dayform.core.api.service.DatabaseService
 import com.github.daibiaochen6blip.dayform.core.api.service.EventBusService
@@ -20,5 +21,7 @@ interface PluginContext {
     val permissions: PermissionService
     val settings: SettingsService
     val ui: UIService
+    /** 跨插件只读的"日期上的事"视图：任务插件写入，日历/成长读取。 */
+    val agenda: AgendaService
     val logger: Logger
 }

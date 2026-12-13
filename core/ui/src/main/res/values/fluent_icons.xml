@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Fluent 图标原件里引用的默认填充色。Compose 端统一用 ColorFilter 染色，这里只做占位。 -->
+    <color name="fluent_default_icon_tint">#FF1A1A1A</color>
+</resources>

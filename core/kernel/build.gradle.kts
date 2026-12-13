@@ -6,7 +6,7 @@ plugins {
 
 android {
     namespace = "com.github.daibiaochen6blip.dayform.core.kernel"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         minSdk = 24
@@ -36,6 +36,6 @@ dependencies {
 
     implementation(platform(libs.compose.bom))
     implementation(libs.compose.ui)
-    implementation(libs.compose.material3)
+    implementation(libs.compose.foundation)
     implementation(libs.kotlinx.coroutines.android)
 }

@@ -1,11 +1,11 @@
 [versions]
-agp = "8.7.3"
-kotlin = "2.0.21"
-ksp = "2.0.21-1.0.28"
-composeBom = "2024.10.01"
+agp = "8.13.2"
+kotlin = "2.3.0"
+composeBom = "2025.04.01"
 coreKtx = "1.15.0"
-activityCompose = "1.9.3"
-coroutines = "1.9.0"
+activityCompose = "1.10.1"
+coroutines = "1.10.2"
+mochi = "0.3.0"
 junit = "4.13.2"
 
 [libraries]
@@ -17,9 +17,9 @@ compose-foundation = { module = "androidx.compose.foundation:foundation" }
 compose-ui-graphics = { module = "androidx.compose.ui:ui-graphics" }
 compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
 compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
-compose-material3 = { module = "androidx.compose.material3:material3" }
 kotlinx-coroutines-android = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-android", version.ref = "coroutines" }
-ksp-api = { module = "com.google.devtools.ksp:symbol-processing-api", version.ref = "ksp" }
+kotlinx-collections-immutable = { module = "org.jetbrains.kotlinx:kotlinx-collections-immutable", version = "0.5.2" }
+mochi-compose = { module = "io.github.feice11:mochi-compose", version.ref = "mochi" }
 junit = { module = "junit:junit", version.ref = "junit" }
 
 [plugins]
@@ -28,4 +28,3 @@ android-library = { id = "com.android.library", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
 kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }
-ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
