@@ -27,5 +27,8 @@ captures/
 .DS_Store
 Thumbs.db
 
+# 本地工具/会话状态，不应进入仓库
+.workbuddy/
+
 # Logs
 *.log
