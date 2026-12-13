@@ -1,0 +1,138 @@
+name: Android Build
+
+# 云端构建：所有完整 Android 编译都在 GitHub Actions 上完成。
+# 本地机器只做编辑 / Git 操作 / 轻量静态检查。
+
+on:
+  push:
+    branches:
+      - '**'
+  pull_request:
+  workflow_dispatch:
+
+# 同一分支的新提交会取消上一次仍在运行的构建，节省 Actions 额度
+concurrency:
+  group: android-build-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # 项目实际使用的 AGP / Gradle 版本确定后，如需调整 JDK 只改这一行。
+  # AGP 8.x -> 17；AGP 9.x 或 Kotlin 2.x 新工具链 -> 21
+  JAVA_VERSION: '17'
+  GRADLE_ARGS: '--stacktrace --no-daemon'
+
+jobs:
+  build:
+    name: Build Debug APK
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # 先做 Wrapper 校验，缺文件时给出可读的错误，而不是让 Gradle 报一堆栈
+      - name: Verify Gradle Wrapper
+        run: |
+          set -e
+          missing=0
+          if [ ! -f "gradlew" ]; then
+            echo "::error title=缺少 gradlew::仓库根目录没有 gradlew，无法执行真实 APK 构建。"
+            missing=1
+          fi
+          if [ ! -f "gradle/wrapper/gradle-wrapper.jar" ]; then
+            echo "::error title=缺少 Wrapper JAR::缺少 gradle/wrapper/gradle-wrapper.jar。"
+            missing=1
+          fi
+          if [ ! -f "gradle/wrapper/gradle-wrapper.properties" ]; then
+            echo "::error title=缺少 Wrapper 配置::缺少 gradle/wrapper/gradle-wrapper.properties。"
+            missing=1
+          fi
+          if [ ! -f "settings.gradle" ] && [ ! -f "settings.gradle.kts" ]; then
+            echo "::error title=缺少 Gradle 工程::仓库中没有 settings.gradle(.kts)，当前仓库还没有 Android 工程。"
+            missing=1
+          fi
+          if [ "$missing" -ne 0 ]; then
+            echo ""
+            echo "================ 构建前置检查失败 ================"
+            echo "该工作流要求仓库中存在真实的 Gradle Wrapper 与 Android 工程。"
+            echo "按要求不会伪造 gradlew 或 Wrapper JAR，也不会跳过真实编译，因此本次直接失败。"
+            echo "把 Dayform 源码（含 gradlew / gradle/wrapper / settings.gradle）提交上来后，本工作流即可产出 APK。"
+            echo "=================================================="
+            exit 1
+          fi
+          chmod +x ./gradlew
+          echo "Gradle Wrapper 校验通过"
+
+      - name: Set up JDK ${{ env.JAVA_VERSION }}
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: ${{ env.JAVA_VERSION }}
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+
+      # 仅用于依赖与构建缓存，不指定 gradle-version，强制使用仓库自带 Wrapper
+      - name: Set up Gradle (cache only)
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare environment
+        run: |
+          set -e
+          # local.properties 属于本机配置（含 Windows 绝对路径），CI 上由 ANDROID_HOME 自动推导
+          if [ -f "local.properties" ]; then
+            echo "移除仓库中的 local.properties，改用 CI 的 Android SDK"
+            rm -f local.properties
+          fi
+          echo "JAVA_HOME=$JAVA_HOME"
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          java -version
+
+      # 真正的 APK 构建，不是 lint / 只编译 Kotlin
+      - name: Build Debug APK
+        run: ./gradlew assembleDebug $GRADLE_ARGS
+
+      - name: Verify APK output
+        run: |
+          set -e
+          echo "========== 构建产物 =========="
+          find . -path '*/build/outputs/apk/debug/*.apk' -print -exec ls -lh {} \;
+          APK=$(find . -path '*/build/outputs/apk/debug/*.apk' | head -n 1)
+          if [ -z "$APK" ]; then
+            echo "::error title=未生成 APK::assembleDebug 执行完成但没有找到 debug APK。"
+            exit 1
+          fi
+          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          BT=$(ls -d "$ANDROID_HOME"/build-tools/*/ 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$BT" ] && [ -x "${BT}aapt2" ]; then
+            echo "========== APK 包名 =========="
+            "${BT}aapt2" dump packagename "$APK" || true
+          fi
+
+      - name: Upload APK
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dayform-debug-apk
+          path: ${{ env.APK_PATH }}
+          if-no-files-found: error
+          retention-days: 30
+
+      # 失败时保留可读日志，便于回溯真正原因
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dayform-build-logs
+          path: |
+            **/build/reports/**
+            **/build/outputs/logs/**
+            gradle/wrapper/gradle-wrapper.properties
+          if-no-files-found: ignore
+          retention-days: 7
