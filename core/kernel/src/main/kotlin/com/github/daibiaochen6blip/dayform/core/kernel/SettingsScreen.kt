@@ -123,6 +123,7 @@ private fun ToggleSettingRow(
     var value by remember(pluginId.value, spec.key, pluginEnabled) {
         mutableStateOf(engine.getBooleanSetting(pluginId, spec.key, spec.defaultValue))
     }
+    val description = spec.description
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -131,9 +132,9 @@ private fun ToggleSettingRow(
     ) {
         Column(Modifier.weight(1f)) {
             Text(text = spec.title, style = MaterialTheme.typography.bodyMedium)
-            if (spec.description != null) {
+            if (description != null) {
                 Text(
-                    text = spec.description,
+                    text = description,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
