@@ -1,7 +1,10 @@
 package com.github.daibiaochen6blip.dayform.plugin.tasks
 
+import android.content.Context
+import com.github.daibiaochen6blip.dayform.core.api.agenda.AgendaService
 import com.github.daibiaochen6blip.dayform.core.api.annotation.Plugin
 import com.github.daibiaochen6blip.dayform.core.api.context.PluginContext
+import com.github.daibiaochen6blip.dayform.core.api.database.DatabaseHandle
 import com.github.daibiaochen6blip.dayform.core.api.database.DatabaseRegistrar
 import com.github.daibiaochen6blip.dayform.core.api.nav.IconKeys
 import com.github.daibiaochen6blip.dayform.core.api.nav.IconSpec
@@ -14,40 +17,71 @@ import com.github.daibiaochen6blip.dayform.core.api.plugin.PluginSupplier
 import com.github.daibiaochen6blip.dayform.core.api.plugin.Version
 import com.github.daibiaochen6blip.dayform.core.ui.ComposePluginScreen
 import com.github.daibiaochen6blip.dayform.core.ui.DfPlaceholder
+import com.github.daibiaochen6blip.dayform.plugin.tasks.data.TaskItem
 import com.github.daibiaochen6blip.dayform.plugin.tasks.data.TasksAgendaProvider
 import com.github.daibiaochen6blip.dayform.plugin.tasks.data.TasksDatabaseProvider
 import com.github.daibiaochen6blip.dayform.plugin.tasks.data.TasksRepository
 import com.github.daibiaochen6blip.dayform.plugin.tasks.data.TasksSqliteHandle
+import com.github.daibiaochen6blip.dayform.plugin.tasks.ui.TaskScheduler
 import com.github.daibiaochen6blip.dayform.plugin.tasks.ui.TasksScreen
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 @Plugin(
     id = TasksPlugin.ID,
     name = "任务",
-    version = "1.0.0",
-    description = "集中管理要做的事：分类、优先级、截止时间、重复与提醒",
+    version = "1.1.0",
+    description = "待办、截止时间、重复与提醒",
 )
 class TasksPlugin : AbstractPlugin() {
 
     override val pluginId: PluginId = PluginId(ID)
     override val pluginName: String = "任务"
-    override val pluginVersion: Version = Version.parse("1.0.0")
-    override val pluginDescription: String = "集中管理要做的事：分类、优先级、截止时间、重复与提醒"
+    override val pluginVersion: Version = Version.parse("1.1.0")
+    override val pluginDescription: String = "待办、截止时间、重复与提醒"
 
     private var repository: TasksRepository? = null
+    private var agendaService: AgendaService? = null
+    private var appContext: Context? = null
+    private var scope: CoroutineScope? = null
+
+    private val databaseProvider = TasksDatabaseProvider()
+
+    private val scheduler = object : TaskScheduler {
+        override fun schedule(task: TaskItem) {
+            val context = appContext ?: return
+            val at = task.remindAt ?: return
+            TaskReminders.ensureChannel(context)
+            TaskReminders.schedule(context, task.id, task.title, at)
+        }
+
+        override fun cancel(taskId: Long) {
+            appContext?.let { TaskReminders.cancel(it, taskId) }
+        }
+    }
 
     override fun registerDatabase(registrar: DatabaseRegistrar) {
-        registrar.register(TasksDatabaseProvider())
+        registrar.register(databaseProvider)
     }
 
     override fun initialize(context: PluginContext) {
-        val handle = context.database.handle()
-        if (handle is TasksSqliteHandle) {
-            val repo = TasksRepository(handle)
-            repository = repo
-            // 把任务投影给内核，日历与成长页面据此显示"当天任务"和完成率
-            context.agenda.register(pluginId.value, TasksAgendaProvider(repo))
-        } else {
-            context.logger.e("任务数据库句柄类型不符合预期")
+        val handle: DatabaseHandle = context.database.handle()
+        if (handle !is TasksSqliteHandle) {
+            context.logger.e("任务模块打开了不符合预期的数据库")
+            return
+        }
+        appContext = databaseProvider.appContext
+        agendaService = context.agenda
+        val repo = TasksRepository(handle) { context.agenda.notifyChanged() }
+        repository = repo
+        val job = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope = job
+        job.launch {
+            repo.refresh()
+            // 把任务投影给内核：日历、成长、记录都从这里读，跨插件不再存标题当外键
+            context.agenda.register(TasksAgendaProvider(repo))
         }
     }
 
@@ -60,15 +94,21 @@ class TasksPlugin : AbstractPlugin() {
                 group = NavGroup.PRIMARY,
                 order = 10,
                 pinned = true,
-                screen = ComposePluginScreen {
+                screen = ComposePluginScreen { nav, _ ->
                     val repo = repository
-                    if (repo == null) {
+                    val agenda = agendaService
+                    if (repo == null || agenda == null) {
                         DfPlaceholder(
-                            title = "任务数据未就绪",
-                            message = "数据库没有成功打开，重启应用后仍未恢复请查看日志",
+                            title = "任务这一页暂时打不开",
+                            message = "任务数据没能加载。回到这一页会再试一次；你的数据没有丢。",
                         )
                     } else {
-                        TasksScreen(repository = repo)
+                        TasksScreen(
+                            nav = nav,
+                            repository = repo,
+                            agenda = agenda,
+                            scheduler = scheduler,
+                        )
                     }
                 },
             ),
@@ -76,16 +116,23 @@ class TasksPlugin : AbstractPlugin() {
     }
 
     override fun onEnable(context: PluginContext) {
-        context.logger.d("任务插件已启用")
+        // 闹钟在重启后会丢，回到应用时把还有效的提醒重新排一遍
+        repository?.cached()
+            ?.filter { it.remindAt != null && it.remindAt > System.currentTimeMillis() && !it.done }
+            ?.forEach { scheduler.schedule(it) }
     }
 
     override fun onDisable(context: PluginContext) {
         context.agenda.unregister(pluginId.value)
-        context.logger.d("任务插件已停用，数据保留")
+        repository?.cached()?.forEach { scheduler.cancel(it.id) }
+        context.logger.d("任务模块已停用，数据保留")
     }
 
     override fun dispose() {
         repository = null
+        agendaService = null
+        appContext = null
+        scope = null
     }
 
     companion object {
@@ -97,6 +144,6 @@ class TasksPlugin : AbstractPlugin() {
 /** 插件清单里的登记项；内核只依赖 [PluginSupplier]。 */
 class TasksPluginSupplier : PluginSupplier {
     override val pluginId: PluginId = PluginId(TasksPlugin.ID)
-    override val declaredVersion: String = "1.0.0"
+    override val declaredVersion: String = "1.1.0"
     override fun create(): com.github.daibiaochen6blip.dayform.core.api.plugin.Plugin = TasksPlugin()
 }

@@ -2,13 +2,11 @@ package com.github.daibiaochen6blip.dayform.core.ui
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -16,14 +14,12 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -32,27 +28,31 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.github.daibiaochen6blip.dayform.core.api.appearance.SurfaceStyle
 import com.github.daibiaochen6blip.dayform.core.api.nav.IconKeys
 import kotlinx.collections.immutable.persistentListOf
 import ui.feice.mochi.basic.MochiButton
 import ui.feice.mochi.basic.MochiButtonDefaults
 import ui.feice.mochi.basic.MochiButtonStyle
 import ui.feice.mochi.basic.MochiChip
+import ui.feice.mochi.basic.MochiConfirmationDialog
+import ui.feice.mochi.basic.MochiDialogAction
+import ui.feice.mochi.basic.MochiDialogActionRole
 import ui.feice.mochi.basic.MochiEmptyState
 import ui.feice.mochi.basic.MochiIconButton
 import ui.feice.mochi.basic.MochiSegmentedControl
-import ui.feice.mochi.basic.MochiSheet
 import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.MochiTextField
 import ui.feice.mochi.basic.Text
-import ui.feice.mochi.basic.rememberMochiSheetState
+import ui.feice.mochi.list.MochiListDefaults
+import ui.feice.mochi.list.MochiListLeadingStyle
+import ui.feice.mochi.list.MochiListRow
+import ui.feice.mochi.list.MochiListSectionScope
+import ui.feice.mochi.list.mochiListSection
 import ui.feice.mochi.navigation.MochiBackButton
 import ui.feice.mochi.navigation.MochiLazyCompactTitleScaffold
 import ui.feice.mochi.theme.LocalContentColor
@@ -60,12 +60,14 @@ import ui.feice.mochi.theme.MochiDefaults
 import ui.feice.mochi.theme.MochiTheme
 
 /* ---------------------------------------------------------------------------------------------
- * 统一设计系统：所有页面只从这里取组件，间距 / 圆角 / 字体 / 图标规范集中在本文档。
- * 外观差异（麻薯纯色 / 液态玻璃）在这里吸收，页面不写分支。
+ * 统一设计系统：页面只从这里取组件，间距 / 圆角 / 字体 / 图标规范集中在本文档。
+ *
+ * 三条硬规矩：
+ * 1. 卡片一律用 mochi 自己的分组列表（MochiListSection / mochiListSection），本模块不另画卡片。
+ * 2. 按钮一律用库的玻璃样式（Glass / ProminentGlass）。主题里没有玻璃材质时库会自己退回
+ *    色调 / 填充纯色，所以这里不需要 if (glass) 分支，切风格时所有按钮一起变。
+ * 3. 正文不再承载业务表单，编辑一律整页（DfFormPage），底部面板只留给极轻量的确认。
  * ------------------------------------------------------------------------------------------- */
-
-private val CardPadding = 16.dp
-private val RowMinHeight = 52.dp
 
 /**
  * 设置入口：由内核在根部注入，页面不需要知道设置页存在。
@@ -73,28 +75,29 @@ private val RowMinHeight = 52.dp
  */
 val LocalSettingsAction = staticCompositionLocalOf<(() -> Unit)?> { null }
 
-/** 页面骨架：统一顶栏、标题、滚动与底部栏留白。 */
+/** 主页面骨架（底栏里的四页之一）：↓ 折叠标题 + 懒加载列表 + 右上角设置入口。 */
 @Composable
 fun DfPage(
     title: String,
-    subtitle: String? = null,
+    modifier: Modifier = Modifier,
     onBack: (() -> Unit)? = null,
-    actions: @Composable RowScope.() -> Unit = {},
+    searchBar: (@Composable () -> Unit)? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null,
     content: LazyListScope.() -> Unit,
 ) {
     val settingsAction = LocalSettingsAction.current
     MochiLazyCompactTitleScaffold(
         title = title,
-        subtitle = subtitle,
+        modifier = modifier,
         navigationIcon = onBack?.let { back -> { MochiBackButton(onClick = back) } },
+        searchBar = searchBar,
         actions = {
-            actions()
+            actions?.invoke(this)
             if (settingsAction != null && onBack == null) {
                 DfIconButton(
                     key = IconKeys.SETTINGS,
                     contentDescription = "设置",
                     onClick = settingsAction,
-                    tint = LocalContentColor.current,
                 )
             }
         },
@@ -102,97 +105,108 @@ fun DfPage(
     )
 }
 
-/** 卡片：麻薯风格是实心分组容器，液态玻璃风格是带高光与细边的半透明玻璃面。 */
+/**
+ * 编辑页骨架：整页表单，主操作放顶栏右侧。
+ *
+ * 不用底部面板承载多字段表单 —— 面板里再弹日期选择器、下面还压着键盘，
+ * 是桌面对话框硬塞进手机的做法。
+ */
 @Composable
-fun DfCard(
+fun DfFormPage(
+    title: String,
+    onBack: () -> Unit,
     modifier: Modifier = Modifier,
-    onClick: (() -> Unit)? = null,
-    padding: PaddingValues = PaddingValues(CardPadding),
-    content: @Composable ColumnScope.() -> Unit,
+    onSave: (() -> Unit)? = null,
+    saveLabel: String = "保存",
+    saveEnabled: Boolean = true,
+    content: LazyListScope.() -> Unit,
 ) {
-    val scheme = MochiTheme.colorScheme
-    val glass = LocalSurfaceStyle.current == SurfaceStyle.LIQUID_GLASS
-    val shape = MochiTheme.shapes.large
-
-    val fill = if (glass) {
-        scheme.surfaceContainerLow.copy(alpha = if (scheme.isDark) 0.55f else 0.62f)
-    } else {
-        MochiDefaults.groupedContainer()
-    }
-    val edge = if (glass) {
-        Color.White.copy(alpha = if (scheme.isDark) 0.16f else 0.55f)
-    } else {
-        scheme.outlineVariant.copy(alpha = 0.28f)
-    }
-
-    Box(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .background(fill)
-            .then(
-                if (glass) {
-                    Modifier.background(
-                        Brush.verticalGradient(
-                            listOf(
-                                Color.White.copy(alpha = if (scheme.isDark) 0.10f else 0.34f),
-                                Color.Transparent,
-                            ),
-                        ),
-                    )
-                } else {
-                    Modifier
-                },
-            )
-            .border(1.dp, edge, shape)
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier),
-    ) {
-        Column(modifier = Modifier.padding(padding), content = content)
-    }
-}
-
-/** 分组标题 + 内容。 */
-@Composable
-fun DfSection(
-    title: String? = null,
-    modifier: Modifier = Modifier,
-    actionLabel: String? = null,
-    onAction: (() -> Unit)? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    Column(modifier = modifier.fillMaxWidth()) {
-        if (title != null || actionLabel != null) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 4.dp, vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (title != null) {
-                    Text(
-                        text = title,
-                        style = MochiTheme.textStyles.footnote,
-                        color = MochiTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f),
-                    )
-                } else {
-                    Spacer(Modifier.weight(1f))
-                }
-                if (actionLabel != null && onAction != null) {
-                    Text(
-                        text = actionLabel,
-                        style = MochiTheme.textStyles.footnote,
-                        color = MochiTheme.colorScheme.primary,
-                        modifier = Modifier.clickable { onAction() },
-                    )
+    MochiLazyCompactTitleScaffold(
+        title = title,
+        modifier = modifier,
+        navigationIcon = { MochiBackButton(onClick = onBack) },
+        actions = {
+            if (onSave != null) {
+                MochiButton(
+                    onClick = onSave,
+                    enabled = saveEnabled,
+                    style = MochiButtonStyle.ProminentGlass,
+                    minHeight = 36.dp,
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                ) {
+                    Text(text = saveLabel, style = MochiTheme.textStyles.body)
                 }
             }
+        },
+        content = content,
+    )
+}
+
+/**
+ * 把一段界面包成可空的组合槽。
+ * 直接在 `if` / `let` 里写 lambda 时编译器推不出 `@Composable`，会报
+ * "Composable invocations can only happen from the context of a @Composable function"。
+ */
+fun dfSlot(block: @Composable () -> Unit): @Composable () -> Unit = block
+
+/**
+ * 懒加载分组卡片。行用 [MochiListSectionScope.row]，分隔线与圆角由库统一画。
+ * 不要在 LazyColumn 里一行套一张卡片 —— 那是一串小卡片，不是分组。
+ */
+fun LazyListScope.dfSection(
+    key: Any,
+    header: String? = null,
+    footer: String? = null,
+    content: MochiListSectionScope.() -> Unit,
+) {
+    mochiListSection(key = key, header = header, footer = footer, content = content)
+}
+
+/**
+ * 核心读数：直接排在页面底色上，不套卡片。
+ * 一屏只该有一个视觉重心，读数就是它。
+ */
+@Composable
+fun DfStat(
+    label: String,
+    value: String,
+    modifier: Modifier = Modifier,
+    caption: String? = null,
+    accent: Color = MochiTheme.colorScheme.primary,
+) {
+    Column(modifier = modifier) {
+        Text(
+            text = label,
+            style = MochiTheme.textStyles.footnote,
+            color = MochiTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(text = value, style = MochiTheme.textStyles.largeTitle, color = accent)
+        if (caption != null) {
+            Text(
+                text = caption,
+                style = MochiTheme.textStyles.footnote,
+                color = MochiTheme.colorScheme.onSurfaceVariant,
+            )
         }
-        content()
     }
 }
 
-/** 单行：图标 + 标题/副标题 + 值 + 箭头。 */
+/** 一行并列的读数。 */
+@Composable
+fun DfStatStrip(
+    modifier: Modifier = Modifier,
+    content: @Composable RowScope.() -> Unit,
+) {
+    Row(
+        modifier = modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(24.dp),
+        verticalAlignment = Alignment.Bottom,
+        content = content,
+    )
+}
+
+/** 单行：走库的列表行，图标 / 副标题 / 值 / 箭头 / 返回键高亮都是它的默认行为。 */
 @Composable
 fun DfRow(
     title: String,
@@ -203,73 +217,55 @@ fun DfRow(
     leadingTint: Color? = null,
     trailing: (@Composable () -> Unit)? = null,
     chevron: Boolean = false,
+    checked: Boolean = false,
     destructive: Boolean = false,
+    enabled: Boolean = true,
     onClick: (() -> Unit)? = null,
 ) {
-    val scheme = MochiTheme.colorScheme
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
-            .heightIn(min = RowMinHeight)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        if (leadingKey != null) {
-            DfIcon(
-                key = leadingKey,
-                size = 20.dp,
-                tint = leadingTint ?: scheme.primary,
-            )
-            Spacer(Modifier.width(12.dp))
-        }
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MochiTheme.textStyles.body,
-                color = if (destructive) scheme.error else LocalContentColor.current,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            if (subtitle != null) {
-                Text(
-                    text = subtitle,
-                    style = MochiTheme.textStyles.footnote,
-                    color = scheme.onSurfaceVariant,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-        }
-        if (value != null) {
-            Text(
-                text = value,
-                style = MochiTheme.textStyles.subhead,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-            )
-            Spacer(Modifier.width(6.dp))
-        }
-        trailing?.invoke()
-        if (chevron) {
-            DfIcon(key = IconKeys.CHEVRON_RIGHT, size = 14.dp, tint = scheme.onSurfaceVariant)
-        }
-    }
-}
-
-/** 行间分隔线，左侧留出与文字对齐的缩进。 */
-@Composable
-fun DfDivider(startInset: Dp = 16.dp) {
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = startInset)
-            .height(1.dp)
-            .background(MochiTheme.colorScheme.outlineVariant.copy(alpha = 0.30f)),
+    MochiListRow(
+        title = title,
+        modifier = modifier,
+        onClick = onClick,
+        subtitle = subtitle,
+        value = value,
+        leading = if (leadingKey == null) null else dfLeading(leadingKey, leadingTint),
+        trailing = trailing,
+        chevron = chevron,
+        checked = checked,
+        enabled = enabled,
+        destructive = destructive,
+        leadingStyle = MochiListLeadingStyle.Symbol,
+        colors = MochiListDefaults.colors(),
     )
 }
 
-/** 分段控件：2~5 个互斥选项。 */
+/** 列表行行首图标的槽。@Composable 返回组合 lambda，类型推导才成立。 */
+@Composable
+private fun dfLeading(key: String, tint: Color?): @Composable () -> Unit {
+    val color = tint ?: MochiTheme.colorScheme.primary
+    return dfSlot { DfIcon(key = key, size = 18.dp, tint = color) }
+}
+
+/** 开关行。 */
+@Composable
+fun DfSwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    enabled: Boolean = true,
+) {
+    DfRow(
+        title = title,
+        modifier = modifier,
+        subtitle = subtitle,
+        enabled = enabled,
+        trailing = { MochiSwitch(checked = checked, onCheckedChange = onCheckedChange) },
+    )
+}
+
+/** 分段控件：同一范围 2~4 个短选项。 */
 @Composable
 fun DfSegmented(
     items: List<String>,
@@ -297,7 +293,8 @@ fun DfChipRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .horizontalScroll(rememberScrollState()),
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -307,6 +304,33 @@ fun DfChipRow(
                 selected = item == selected,
                 onClick = { onSelect(item) },
                 showCheck = false,
+            )
+        }
+    }
+}
+
+/** 多选胶囊（标签选择）：点一下切换选中，不改动顺序。 */
+@Composable
+fun DfMultiChipRow(
+    items: List<String>,
+    selected: Set<String>,
+    modifier: Modifier = Modifier,
+    onToggle: (String) -> Unit,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        items.forEach { item ->
+            MochiChip(
+                label = item,
+                selected = item in selected,
+                onClick = { onToggle(item) },
+                showCheck = true,
             )
         }
     }
@@ -332,7 +356,10 @@ fun DfTextField(
     )
 }
 
-/** 主操作按钮。 */
+/**
+ * 主操作：库的强调玻璃。
+ * 主题没开玻璃时 ProminentGlass 自动按 Filled 画，所以这里不需要判断风格。
+ */
 @Composable
 fun DfPrimaryButton(
     text: String,
@@ -344,13 +371,13 @@ fun DfPrimaryButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        style = MochiButtonStyle.Filled,
+        style = MochiButtonStyle.ProminentGlass,
     ) {
         Text(text = text, style = MochiTheme.textStyles.body)
     }
 }
 
-/** 次要操作按钮。 */
+/** 次操作：库的普通玻璃（无玻璃材质时按 Tonal 画）。 */
 @Composable
 fun DfTonalButton(
     text: String,
@@ -362,23 +389,25 @@ fun DfTonalButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        style = MochiButtonStyle.Tonal,
+        style = MochiButtonStyle.Glass,
     ) {
         Text(text = text, style = MochiTheme.textStyles.body)
     }
 }
 
-/** 纯文字按钮（危险操作用红色）。 */
+/** 纯文字按钮（危险操作写清后果并转红色）。 */
 @Composable
 fun DfTextButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     destructive: Boolean = false,
 ) {
     MochiButton(
         onClick = onClick,
         modifier = modifier,
+        enabled = enabled,
         style = MochiButtonStyle.Text,
         colors = if (destructive) {
             MochiButtonDefaults.colors(MochiButtonStyle.Text).copy(
@@ -392,7 +421,7 @@ fun DfTextButton(
     }
 }
 
-/** 图标按钮：44dp 触控区，语义键走 Fluent 图标表。 */
+/** 图标按钮：44dp 触控区，玻璃样式，语义键走 Fluent 图标表。 */
 @Composable
 fun DfIconButton(
     key: String,
@@ -407,7 +436,7 @@ fun DfIconButton(
         onClick = onClick,
         modifier = modifier,
         enabled = enabled,
-        style = MochiButtonStyle.Tonal,
+        style = MochiButtonStyle.Glass,
         size = 44.dp,
     ) {
         DfIcon(
@@ -420,7 +449,7 @@ fun DfIconButton(
     }
 }
 
-/** 空状态。 */
+/** 空状态：说明发生了什么 + 给一个能继续的动作。 */
 @Composable
 fun DfEmpty(
     title: String,
@@ -431,37 +460,38 @@ fun DfEmpty(
 ) {
     MochiEmptyState(
         title = title,
-        modifier = modifier.fillMaxWidth().padding(vertical = 28.dp),
+        modifier = modifier.fillMaxWidth().padding(vertical = 24.dp),
         message = message,
         icon = { DfIcon(key = iconKey, size = 34.dp, tint = MochiTheme.colorScheme.onSurfaceVariant) },
         action = action,
     )
 }
 
-/** 主指标块：大数字 + 单位 + 说明。 */
+/** 整页占位（插件未就绪、页面加载失败）。文案写给用户看，不出现日志之类的开发者词汇。 */
 @Composable
-fun DfStat(
-    label: String,
-    value: String,
-    modifier: Modifier = Modifier,
-    caption: String? = null,
-    accent: Color = MochiTheme.colorScheme.primary,
+fun DfPlaceholder(
+    title: String,
+    message: String,
+    actionLabel: String? = null,
+    onAction: (() -> Unit)? = null,
 ) {
-    Column(modifier = modifier) {
-        Text(
-            text = label,
-            style = MochiTheme.textStyles.footnote,
-            color = MochiTheme.colorScheme.onSurfaceVariant,
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(MochiDefaults.groupedBackground())
+            .padding(24.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        DfEmpty(
+            title = title,
+            message = message,
+            iconKey = IconKeys.ALERT,
+            action = if (actionLabel != null && onAction != null) {
+                dfSlot { DfTonalButton(text = actionLabel, onClick = onAction) }
+            } else {
+                null
+            },
         )
-        Spacer(Modifier.height(4.dp))
-        Text(text = value, style = MochiTheme.textStyles.largeTitle, color = accent)
-        if (caption != null) {
-            Text(
-                text = caption,
-                style = MochiTheme.textStyles.footnote,
-                color = MochiTheme.colorScheme.onSurfaceVariant,
-            )
-        }
     }
 }
 
@@ -523,7 +553,7 @@ fun DfProgressRow(
 
 /**
  * 柱状图：不引第三方图表库，用 Canvas 画，颜色全部取自主题，
- * 因此明暗切换与自定义主色都会自动跟随。
+ * 因此明暗切换与自定义主色都会自动跟随。库当前版本没有图表组件。
  */
 @Composable
 fun DfBarChart(
@@ -577,36 +607,6 @@ fun DfBarChart(
     }
 }
 
-/** 开关行。 */
-@Composable
-fun DfSwitchRow(
-    title: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-    modifier: Modifier = Modifier,
-    description: String? = null,
-) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = RowMinHeight)
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = title, style = MochiTheme.textStyles.body)
-            if (description != null) {
-                Text(
-                    text = description,
-                    style = MochiTheme.textStyles.footnote,
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        MochiSwitch(checked = checked, onCheckedChange = onCheckedChange)
-    }
-}
-
 /** 小徽标：优先级、标签数等。 */
 @Composable
 fun DfBadge(
@@ -629,58 +629,65 @@ fun DfBadge(
     }
 }
 
-/**
- * 统一底部面板。页面只传可见性，内部状态机与外观由组件库处理，
- * 液态玻璃开关打开时面板自动是玻璃材质。
- */
+/** 小圆点：打卡 / 状态指示。 */
 @Composable
-fun DfSheet(
-    visible: Boolean,
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-    title: String? = null,
-    content: @Composable ColumnScope.() -> Unit,
-) {
-    // 面板的进出都由 MochiSheetState 驱动：这里只管跟随 visible 调 show/hide。
-    // 不要在不可见时提前 return —— MochiSheet 内部靠 leaving 状态播放收起动画，
-    // 提前把它移出组合会让面板直接消失。
-    val state = rememberMochiSheetState()
-    LaunchedEffect(visible) {
-        if (visible) state.show() else state.hide()
-    }
-    MochiSheet(state = state, modifier = modifier, onDismiss = onDismiss) {
-        if (title != null) {
-            Text(
-                text = title,
-                style = MochiTheme.textStyles.navTitle,
-                modifier = Modifier.padding(start = 4.dp, bottom = 12.dp),
-            )
-        }
-        content()
-    }
-}
-
-/** 全屏占位（插件未就绪时用）。 */
-@Composable
-fun DfPlaceholder(title: String, message: String) {
+fun DfDot(color: Color, size: Dp = 8.dp, modifier: Modifier = Modifier) {
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(MochiDefaults.groupedBackground())
-            .padding(24.dp),
-        contentAlignment = Alignment.Center,
-    ) {
-        DfEmpty(title = title, message = message)
-    }
-}
-
-/** 小圆点：列表里的状态指示。 */
-@Composable
-fun DfDot(color: Color, size: Dp = 8.dp) {
-    Box(
-        modifier = Modifier
+        modifier = modifier
             .size(size)
             .clip(MochiTheme.shapes.full)
             .background(color),
     )
+}
+
+/** 可点的 mid 级操作文字（分组小标题右侧的「管理」之类）。 */
+@Composable
+fun DfInlineAction(text: String, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MochiTheme.textStyles.subhead,
+        color = MochiTheme.colorScheme.primary,
+        modifier = modifier.clickable { onClick() },
+    )
+}
+
+/** 一段说明文字，排在分组之间。 */
+@Composable
+fun DfNote(text: String, modifier: Modifier = Modifier) {
+    Text(
+        text = text,
+        style = MochiTheme.textStyles.footnote,
+        color = MochiTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+    )
+}
+
+/** 破坏性确认：写清后果，动作文字带上对象。 */
+@Composable
+fun DfConfirmDialog(
+    visible: Boolean,
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    MochiConfirmationDialog(
+        visible = visible,
+        onDismissRequest = onDismiss,
+        title = title,
+        message = message,
+        actions = remember(message, confirmLabel) {
+            persistentListOf(
+                MochiDialogAction(label = "取消", role = MochiDialogActionRole.Cancel, onClick = onDismiss),
+                MochiDialogAction(label = confirmLabel, role = MochiDialogActionRole.Destructive, onClick = onConfirm),
+            )
+        },
+    )
+}
+
+/** 图标尺寸的标准入口，页面不要自己写 size。 */
+@Composable
+fun DfSmallIcon(key: String, tint: Color, contentDescription: String? = null) {
+    DfIcon(key = key, size = 16.dp, tint = tint, contentDescription = contentDescription)
 }

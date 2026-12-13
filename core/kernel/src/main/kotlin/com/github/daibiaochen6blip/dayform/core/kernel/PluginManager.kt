@@ -38,7 +38,11 @@ class PluginManager(
     private val _infos = MutableStateFlow<List<PluginInfo>>(emptyList())
     val infos: StateFlow<List<PluginInfo>> = _infos.asStateFlow()
 
+    /** 最近一次 boot 传入的清单，供重试使用 */
+    private var lastSuppliers: List<PluginSupplier> = emptyList()
+
     fun boot(suppliers: List<PluginSupplier>) {
+        lastSuppliers = suppliers
         suppliers.forEach { supplier ->
             if (!registry.register(supplier)) {
                 Log.w(TAG, "插件注册失败: ${supplier.pluginId}")
@@ -117,6 +121,20 @@ class PluginManager(
     }
 
     fun isEnabled(id: PluginId): Boolean = registry.get(id)?.state == PluginState.ENABLED
+
+    /**
+     * 重试加载失败的插件：已经在跑的插件不动，也不碰任何数据。
+     * 如果一个都没注册上（启动阶段就失败），用记下的清单重新启动一次。
+     */
+    fun retryFailed() {
+        val all = registry.all()
+        if (all.isEmpty()) {
+            if (lastSuppliers.isNotEmpty()) boot(lastSuppliers)
+            return
+        }
+        all.filter { it.state == PluginState.ERROR }.forEach { enable(it.plugin.pluginId) }
+        publishInfos()
+    }
 
     private fun createContext(id: PluginId) = PluginContextImpl(
         pluginId = id,

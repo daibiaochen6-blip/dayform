@@ -1,7 +1,9 @@
 package com.github.daibiaochen6blip.dayform.plugin.journal
 
+import com.github.daibiaochen6blip.dayform.core.api.agenda.AgendaService
 import com.github.daibiaochen6blip.dayform.core.api.annotation.Plugin
 import com.github.daibiaochen6blip.dayform.core.api.context.PluginContext
+import com.github.daibiaochen6blip.dayform.core.api.database.DatabaseHandle
 import com.github.daibiaochen6blip.dayform.core.api.database.DatabaseRegistrar
 import com.github.daibiaochen6blip.dayform.core.api.nav.IconKeys
 import com.github.daibiaochen6blip.dayform.core.api.nav.IconSpec
@@ -18,33 +20,44 @@ import com.github.daibiaochen6blip.dayform.plugin.journal.data.JournalDatabasePr
 import com.github.daibiaochen6blip.dayform.plugin.journal.data.JournalRepository
 import com.github.daibiaochen6blip.dayform.plugin.journal.data.JournalSqliteHandle
 import com.github.daibiaochen6blip.dayform.plugin.journal.ui.JournalScreen
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 @Plugin(
     id = JournalPlugin.ID,
     name = "记录",
-    version = "1.0.0",
-    description = "备忘录：标签、搜索、收藏、时间排序，可关联日期与任务",
+    version = "1.1.0",
+    description = "备忘录、标签与关联",
 )
 class JournalPlugin : AbstractPlugin() {
 
     override val pluginId: PluginId = PluginId(ID)
     override val pluginName: String = "记录"
-    override val pluginVersion: Version = Version.parse("1.0.0")
-    override val pluginDescription: String = "备忘录：标签、搜索、收藏、时间排序，可关联日期与任务"
+    override val pluginVersion: Version = Version.parse("1.1.0")
+    override val pluginDescription: String = "备忘录、标签与关联"
 
     private var repository: JournalRepository? = null
+    private var agendaService: AgendaService? = null
+    private var scope: CoroutineScope? = null
 
     override fun registerDatabase(registrar: DatabaseRegistrar) {
         registrar.register(JournalDatabaseProvider())
     }
 
     override fun initialize(context: PluginContext) {
-        val handle = context.database.handle()
-        if (handle is JournalSqliteHandle) {
-            repository = JournalRepository(handle)
-        } else {
-            context.logger.e("记录数据库句柄类型不符合预期")
+        val handle: DatabaseHandle = context.database.handle()
+        if (handle !is JournalSqliteHandle) {
+            context.logger.e("记录模块打开了不符合预期的数据库")
+            return
         }
+        agendaService = context.agenda
+        val repo = JournalRepository(handle)
+        repository = repo
+        val job = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope = job
+        job.launch { repo.refresh() }
     }
 
     override fun registerNavigation(registrar: NavigationRegistrar) {
@@ -56,27 +69,30 @@ class JournalPlugin : AbstractPlugin() {
                 group = NavGroup.PRIMARY,
                 order = 40,
                 pinned = true,
-                screen = ComposePluginScreen {
+                screen = ComposePluginScreen { nav, _ ->
                     val repo = repository
-                    if (repo == null) {
+                    val agenda = agendaService
+                    if (repo == null || agenda == null) {
                         DfPlaceholder(
-                            title = "记录数据未就绪",
-                            message = "数据库没有成功打开，重启应用后仍未恢复请查看日志",
+                            title = "记录这一页暂时打不开",
+                            message = "记录数据没能加载。回到这一页会再试一次；你的数据没有丢。",
                         )
                     } else {
-                        JournalScreen(repository = repo)
+                        JournalScreen(nav = nav, repository = repo, agenda = agenda)
                     }
                 },
             ),
         )
     }
 
-    override fun onEnable(context: PluginContext) {
-        context.logger.d("记录插件已启用")
+    override fun onDisable(context: PluginContext) {
+        context.logger.d("记录模块已停用，数据保留")
     }
 
     override fun dispose() {
         repository = null
+        agendaService = null
+        scope = null
     }
 
     companion object {
@@ -85,8 +101,9 @@ class JournalPlugin : AbstractPlugin() {
     }
 }
 
+/** 插件清单里的登记项；内核只依赖 [PluginSupplier]。 */
 class JournalPluginSupplier : PluginSupplier {
     override val pluginId: PluginId = PluginId(JournalPlugin.ID)
-    override val declaredVersion: String = "1.0.0"
+    override val declaredVersion: String = "1.1.0"
     override fun create(): com.github.daibiaochen6blip.dayform.core.api.plugin.Plugin = JournalPlugin()
 }

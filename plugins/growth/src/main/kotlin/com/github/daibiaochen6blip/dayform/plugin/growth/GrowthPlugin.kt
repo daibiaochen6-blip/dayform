@@ -2,6 +2,7 @@ package com.github.daibiaochen6blip.dayform.plugin.growth
 
 import com.github.daibiaochen6blip.dayform.core.api.annotation.Plugin
 import com.github.daibiaochen6blip.dayform.core.api.context.PluginContext
+import com.github.daibiaochen6blip.dayform.core.api.database.DatabaseHandle
 import com.github.daibiaochen6blip.dayform.core.api.database.DatabaseRegistrar
 import com.github.daibiaochen6blip.dayform.core.api.nav.IconKeys
 import com.github.daibiaochen6blip.dayform.core.api.nav.IconSpec
@@ -18,35 +19,43 @@ import com.github.daibiaochen6blip.dayform.plugin.growth.data.GrowthDatabaseProv
 import com.github.daibiaochen6blip.dayform.plugin.growth.data.GrowthRepository
 import com.github.daibiaochen6blip.dayform.plugin.growth.data.GrowthSqliteHandle
 import com.github.daibiaochen6blip.dayform.plugin.growth.ui.GrowthScreen
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 @Plugin(
     id = GrowthPlugin.ID,
     name = "成长",
-    version = "1.0.0",
-    description = "日/周/月统计、习惯打卡、番茄钟与目标进度",
+    version = "1.1.0",
+    description = "习惯、专注与目标",
 )
 class GrowthPlugin : AbstractPlugin() {
 
     override val pluginId: PluginId = PluginId(ID)
     override val pluginName: String = "成长"
-    override val pluginVersion: Version = Version.parse("1.0.0")
-    override val pluginDescription: String = "日/周/月统计、习惯打卡、番茄钟与目标进度"
+    override val pluginVersion: Version = Version.parse("1.1.0")
+    override val pluginDescription: String = "习惯、专注与目标"
 
     private var repository: GrowthRepository? = null
-    private var context: PluginContext? = null
+    private var scope: CoroutineScope? = null
 
     override fun registerDatabase(registrar: DatabaseRegistrar) {
         registrar.register(GrowthDatabaseProvider())
     }
 
     override fun initialize(context: PluginContext) {
-        this.context = context
-        val handle = context.database.handle()
-        if (handle is GrowthSqliteHandle) {
-            repository = GrowthRepository(handle)
-        } else {
-            context.logger.e("成长数据库句柄类型不符合预期")
+        val handle: DatabaseHandle = context.database.handle()
+        if (handle !is GrowthSqliteHandle) {
+            context.logger.e("成长模块打开了不符合预期的数据库")
+            return
         }
+        val repo = GrowthRepository(handle)
+        repository = repo
+        val job = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+        scope = job
+        job.launch { repo.refresh() }
+        // 任务完成率归任务页所有，成长页只统计习惯、专注和目标，同一个数字不再两处计算
     }
 
     override fun registerNavigation(registrar: NavigationRegistrar) {
@@ -58,29 +67,28 @@ class GrowthPlugin : AbstractPlugin() {
                 group = NavGroup.PRIMARY,
                 order = 30,
                 pinned = true,
-                screen = ComposePluginScreen {
+                screen = ComposePluginScreen { nav, _ ->
                     val repo = repository
-                    val ctx = context
-                    if (repo == null || ctx == null) {
+                    if (repo == null) {
                         DfPlaceholder(
-                            title = "成长数据未就绪",
-                            message = "数据库没有成功打开，重启应用后仍未恢复请查看日志",
+                            title = "成长这一页暂时打不开",
+                            message = "成长数据没能加载。回到这一页会再试一次；你的数据没有丢。",
                         )
                     } else {
-                        GrowthScreen(repository = repo, agenda = ctx.agenda)
+                        GrowthScreen(nav = nav, repository = repo)
                     }
                 },
             ),
         )
     }
 
-    override fun onEnable(context: PluginContext) {
-        context.logger.d("成长插件已启用")
+    override fun onDisable(context: PluginContext) {
+        context.logger.d("成长模块已停用，数据保留")
     }
 
     override fun dispose() {
         repository = null
-        context = null
+        scope = null
     }
 
     companion object {
@@ -89,8 +97,9 @@ class GrowthPlugin : AbstractPlugin() {
     }
 }
 
+/** 插件清单里的登记项；内核只依赖 [PluginSupplier]。 */
 class GrowthPluginSupplier : PluginSupplier {
     override val pluginId: PluginId = PluginId(GrowthPlugin.ID)
-    override val declaredVersion: String = "1.0.0"
+    override val declaredVersion: String = "1.1.0"
     override fun create(): com.github.daibiaochen6blip.dayform.core.api.plugin.Plugin = GrowthPlugin()
 }

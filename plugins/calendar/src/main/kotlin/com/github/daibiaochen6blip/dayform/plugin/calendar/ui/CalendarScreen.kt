@@ -2,7 +2,6 @@ package com.github.daibiaochen6blip.dayform.plugin.calendar.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,10 +11,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -24,251 +21,188 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.github.daibiaochen6blip.dayform.core.api.agenda.AgendaEntry
+import com.github.daibiaochen6blip.dayform.core.api.agenda.AgendaKind
 import com.github.daibiaochen6blip.dayform.core.api.agenda.AgendaService
 import com.github.daibiaochen6blip.dayform.core.api.nav.IconKeys
 import com.github.daibiaochen6blip.dayform.core.api.time.DayMath
 import com.github.daibiaochen6blip.dayform.core.ui.DfBadge
-import com.github.daibiaochen6blip.dayform.core.ui.DfCard
-import com.github.daibiaochen6blip.dayform.core.ui.DfChipRow
-import com.github.daibiaochen6blip.dayform.core.ui.DfDivider
+import com.github.daibiaochen6blip.dayform.core.ui.DfConfirmDialog
+import com.github.daibiaochen6blip.dayform.core.ui.DfDot
 import com.github.daibiaochen6blip.dayform.core.ui.DfEmpty
+import com.github.daibiaochen6blip.dayform.core.ui.DfFormPage
 import com.github.daibiaochen6blip.dayform.core.ui.DfIcon
 import com.github.daibiaochen6blip.dayform.core.ui.DfIconButton
+import com.github.daibiaochen6blip.dayform.core.ui.DfNote
 import com.github.daibiaochen6blip.dayform.core.ui.DfPage
+import com.github.daibiaochen6blip.dayform.core.ui.DfRow
 import com.github.daibiaochen6blip.dayform.core.ui.DfSegmented
-import com.github.daibiaochen6blip.dayform.core.ui.DfSheet
-import com.github.daibiaochen6blip.dayform.core.ui.DfTextField
 import com.github.daibiaochen6blip.dayform.core.ui.DfTextButton
-import com.github.daibiaochen6blip.dayform.core.ui.DfTonalButton
+import com.github.daibiaochen6blip.dayform.core.ui.TabNav
+import com.github.daibiaochen6blip.dayform.core.ui.dfSection
 import com.github.daibiaochen6blip.dayform.plugin.calendar.data.CalEvent
 import com.github.daibiaochen6blip.dayform.plugin.calendar.data.CalendarRepository
 import com.github.daibiaochen6blip.dayform.plugin.calendar.data.EventKind
+import kotlinx.collections.immutable.persistentListOf
 import kotlinx.coroutines.launch
+import ui.feice.mochi.basic.MochiListTextFieldRow
+import ui.feice.mochi.basic.MochiSwitch
 import ui.feice.mochi.basic.Text
+import ui.feice.mochi.list.MochiListPickerRow
 import ui.feice.mochi.picker.MochiDate
 import ui.feice.mochi.picker.MochiDatePicker
 import ui.feice.mochi.picker.MochiTime
 import ui.feice.mochi.picker.MochiTimePicker
 import ui.feice.mochi.theme.MochiTheme
 
-private val CalendarCells = listOf("一", "二", "三", "四", "五", "六", "日")
+private const val ROUTE_EDIT = "calendar/edit/"
 
-/**
- * 日历页：月/周视图切换、当天议程（事件 + 时间块 + 关联任务）、纪念日与 D-Day 倒数。
- */
+private fun editRoute(id: Long = 0L): String = "$ROUTE_EDIT$id"
+
 @Composable
-fun CalendarScreen(repository: CalendarRepository, agenda: AgendaService) {
-    val scope = rememberCoroutineScope()
+fun CalendarScreen(
+    nav: TabNav,
+    repository: CalendarRepository,
+    agenda: AgendaService,
+) {
+    val route = nav.route
+    if (route.startsWith(ROUTE_EDIT)) {
+        EventEditorPage(
+            nav = nav,
+            repository = repository,
+            agenda = agenda,
+            eventId = route.removePrefix(ROUTE_EDIT).toLongOrNull() ?: 0L,
+        )
+    } else {
+        CalendarMonthPage(nav = nav, repository = repository, agenda = agenda)
+    }
+}
+
+/* ------------------------------------------------------------------ 月视图 */
+
+@Composable
+private fun CalendarMonthPage(
+    nav: TabNav,
+    repository: CalendarRepository,
+    agenda: AgendaService,
+) {
     val events by repository.items.collectAsState()
-    val today = remember { DayMath.today() }
+    val revision by agenda.revision.collectAsState()
 
+    val today = DayMath.today()
     var selected by remember { mutableStateOf(today) }
-    var monthCursor by remember { mutableStateOf(DayMath.startOfMonth(today)) }
-    var weekMode by remember { mutableStateOf(false) }
-    var editorOpen by remember { mutableStateOf(false) }
-    var editing by remember { mutableStateOf<CalEvent?>(null) }
-    var linkedTasks by remember { mutableStateOf<List<AgendaEntry>>(emptyList()) }
+    var monthAnchor by remember { mutableStateOf(today) }
+    var showWeek by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) { repository.refresh() }
-    LaunchedEffect(selected, events) { linkedTasks = agenda.entriesFor(selected) }
-
-    val byDate = remember(events) { events.groupBy { it.dateEpoch } }
-    val dayEvents = byDate[selected].orEmpty()
-    val blocks = dayEvents.filter { it.kind == EventKind.BLOCK }
-    val normalEvents = dayEvents.filter { it.kind == EventKind.EVENT }
-    val recurring = events.filter { it.kind == EventKind.DDAY || it.kind == EventKind.ANNIVERSARY }
-        .sortedBy { kotlin.math.abs(it.dateEpoch - today) }
+    val dayEntries = remember(revision, selected) { agenda.entriesFor(selected) }
+    val marks = remember(events, monthAnchor, revision) { markedDays(events, monthAnchor) }
+    val countdowns = remember(events, revision) { upcomingCountdowns(events, today) }
 
     DfPage(
         title = "日历",
-        subtitle = DayMath.monthLabel(monthCursor),
         actions = {
             DfIconButton(
                 key = IconKeys.CALENDAR_ADD,
-                contentDescription = "新建事件",
-                onClick = {
-                    editing = null
-                    editorOpen = true
-                },
+                contentDescription = "新建安排",
+                onClick = { nav.push("$ROUTE_EDIT-new-date-$selected") },
             )
         },
     ) {
-        item {
-            DfCard {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    DfIconButton(
-                        key = IconKeys.CHEVRON_LEFT,
-                        contentDescription = "上个月",
-                        onClick = { monthCursor = shiftMonth(monthCursor, -1) },
-                    )
-                    Text(
-                        text = DayMath.monthLabel(monthCursor),
-                        style = MochiTheme.textStyles.navTitle,
-                        modifier = Modifier
-                            .weight(1f)
-                            .clickable { monthCursor = DayMath.startOfMonth(today) },
-                    )
-                    DfIconButton(
-                        key = IconKeys.CHEVRON_RIGHT,
-                        contentDescription = "下个月",
-                        onClick = { monthCursor = shiftMonth(monthCursor, 1) },
-                    )
-                }
-                Spacer(Modifier.height(10.dp))
-                DfSegmented(
-                    items = listOf("月视图", "周视图"),
-                    selectedIndex = if (weekMode) 1 else 0,
-                    onSelect = { weekMode = it == 1 },
-                )
-                Spacer(Modifier.height(12.dp))
-                if (weekMode) {
-                    WeekStrip(
-                        anchor = selected,
-                        today = today,
-                        marks = byDate,
-                        onSelect = { selected = it },
-                    )
-                } else {
-                    MonthGrid(
-                        monthStart = monthCursor,
-                        selected = selected,
-                        today = today,
-                        marks = byDate,
-                        onSelect = { selected = it },
-                    )
-                }
-            }
+        item(key = "month-head") {
+            MonthHeader(
+                monthAnchor = monthAnchor,
+                onShift = { delta -> monthAnchor = shiftMonth(monthAnchor, delta) },
+                onToday = {
+                    monthAnchor = today
+                    selected = today
+                },
+            )
         }
 
-        item {
-            Spacer(Modifier.height(18.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    text = DayMath.relativeLabel(selected, today),
-                    style = MochiTheme.textStyles.titleMedium,
-                    modifier = Modifier.weight(1f),
+        item(key = "month-grid") {
+            if (showWeek) {
+                WeekStrip(
+                    anchor = selected,
+                    selected = selected,
+                    marks = marks,
+                    onSelect = { selected = it },
                 )
-                Text(
-                    text = DayMath.weekdayLabel(selected),
-                    style = MochiTheme.textStyles.footnote,
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
+            } else {
+                MonthGrid(
+                    monthAnchor = monthAnchor,
+                    selected = selected,
+                    today = today,
+                    marks = marks,
+                    onSelect = { selected = it },
                 )
             }
             Spacer(Modifier.height(8.dp))
+            DfSegmented(
+                items = listOf("月视图", "周视图"),
+                selectedIndex = if (showWeek) 1 else 0,
+                modifier = Modifier.padding(horizontal = 16.dp),
+                onSelect = { showWeek = it == 1 },
+            )
+            Spacer(Modifier.height(12.dp))
         }
 
-        if (blocks.isEmpty() && normalEvents.isEmpty() && linkedTasks.isEmpty()) {
-            item {
-                DfCard {
-                    DfEmpty(
-                        title = "这一天还空着",
-                        message = "新建事件或时间块，也可以给任务设个截止日期",
-                        iconKey = IconKeys.CALENDAR,
-                    )
-                }
-            }
-        }
+        // 当天：时间块与事件（可编辑）
+        val blocks = dayEntries.filter { it.kind == AgendaKind.BLOCK || it.kind == AgendaKind.EVENT }
+        val tasks = dayEntries.filter { it.kind == AgendaKind.TASK }
 
-        if (blocks.isNotEmpty()) {
-            item { SectionLabel("时间块") }
-            item {
-                DfCard(padding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
-                    blocks.forEachIndexed { index, block ->
-                        if (index > 0) DfDivider(startInset = 16.dp)
-                        BlockRow(block = block, onClick = {
-                            editing = block
-                            editorOpen = true
-                        })
-                    }
-                }
-            }
-        }
-
-        if (normalEvents.isNotEmpty()) {
-            item { SectionLabel("事件") }
-            item {
-                DfCard(padding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
-                    normalEvents.forEachIndexed { index, event ->
-                        if (index > 0) DfDivider(startInset = 16.dp)
-                        EventRow(event = event, onClick = {
-                            editing = event
-                            editorOpen = true
-                        })
-                    }
-                }
-            }
-        }
-
-        if (linkedTasks.isNotEmpty()) {
-            item { SectionLabel("关联任务") }
-            item {
-                DfCard(padding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
-                    linkedTasks.forEachIndexed { index, task ->
-                        if (index > 0) DfDivider(startInset = 16.dp)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            DfIcon(
-                                key = if (task.done) IconKeys.CHECK_CIRCLE else IconKeys.CIRCLE,
-                                size = 18.dp,
-                                tint = if (task.done) {
-                                    MochiTheme.colorScheme.primary
-                                } else {
-                                    MochiTheme.colorScheme.onSurfaceVariant
-                                },
-                                filled = task.done,
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                text = task.title,
-                                style = MochiTheme.textStyles.body,
-                                color = if (task.done) {
-                                    MochiTheme.colorScheme.onSurfaceVariant
-                                } else {
-                                    MochiTheme.colorScheme.onSurface
-                                },
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f),
-                            )
-                            DfBadge(text = task.source, color = MochiTheme.colorScheme.secondary)
-                        }
-                    }
-                }
-            }
-        }
-
-        item { SectionLabel("倒数与纪念日") }
-        if (recurring.isEmpty()) {
-            item {
-                DfCard {
-                    Text(
-                        text = "还没有 D-Day 或纪念日，新建时选择对应类型即可。",
-                        style = MochiTheme.textStyles.footnote,
-                        color = MochiTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+        if (blocks.isEmpty()) {
+            item(key = "no-blocks") {
+                DfEmpty(
+                    title = "${DayMath.dateLabel(selected)}还没有安排",
+                    message = "加一个事件或时间块，这一天就有形状了。",
+                    iconKey = IconKeys.CALENDAR,
+                    action = {
+                        DfTextButton(
+                            text = "新建安排",
+                            onClick = { nav.push("$ROUTE_EDIT-new-date-$selected") },
+                        )
+                    },
+                )
             }
         } else {
-            item {
-                DfCard(padding = androidx.compose.foundation.layout.PaddingValues(vertical = 4.dp)) {
-                    recurring.forEachIndexed { index, item ->
-                        if (index > 0) DfDivider(startInset = 16.dp)
-                        CountdownRow(
-                            event = item,
-                            today = today,
-                            onClick = {
-                                selected = item.dateEpoch
-                                monthCursor = DayMath.startOfMonth(item.dateEpoch)
-                                editing = item
-                                editorOpen = true
+            dfSection(
+                key = "day-blocks-$selected",
+                header = "${DayMath.dateLabel(selected)} · ${DayMath.weekdayLabel(selected)}",
+                footer = "时间块是占住的一段，事件是有开始时间的安排，两者在列表里用不同的标记区分。",
+            ) {
+                blocks.forEach { entry ->
+                    row(key = "block-${entry.key}") {
+                        AgendaRow(
+                            entry = entry,
+                            onClick = { nav.push(editRoute(entry.id)) },
+                        )
+                    }
+                }
+            }
+        }
+
+        // 当天的待办：只读引用，处理在任务页
+        if (tasks.isNotEmpty()) {
+            dfSection(
+                key = "day-tasks-$selected",
+                header = "这天的待办",
+                footer = "任务在「任务」页处理，这里只是同一份数据的另一个视角。",
+            ) {
+                tasks.forEach { entry ->
+                    row(key = "task-${entry.key}") {
+                        DfRow(
+                            title = entry.title,
+                            subtitle = entry.subtitle,
+                            value = if (entry.done) "已完成" else null,
+                            leadingKey = if (entry.done) IconKeys.CHECK_CIRCLE else IconKeys.CIRCLE,
+                            leadingTint = if (entry.done) {
+                                MochiTheme.colorScheme.primary
+                            } else {
+                                MochiTheme.colorScheme.onSurfaceVariant
                             },
                         )
                     }
@@ -276,85 +210,134 @@ fun CalendarScreen(repository: CalendarRepository, agenda: AgendaService) {
             }
         }
 
-        item { Spacer(Modifier.height(28.dp)) }
-    }
-
-    if (editorOpen) {
-        EventEditorSheet(
-            initial = editing,
-            defaultDate = selected,
-            onDismiss = { editorOpen = false },
-            onSave = { event ->
-                scope.launch { repository.save(event) }
-                editorOpen = false
-            },
-            onDelete = editing?.let { event ->
-                {
-                    scope.launch { repository.delete(event.id) }
-                    editorOpen = false
+        if (countdowns.isNotEmpty()) {
+            dfSection(
+                key = "countdowns",
+                header = "倒数与纪念",
+            ) {
+                countdowns.forEach { (event, days) ->
+                    row(key = "countdown-${event.id}") {
+                        DfRow(
+                            title = event.title,
+                            subtitle = DayMath.dateLabel(actualDate(event, today)),
+                            value = when {
+                                days == 0L -> "就是今天"
+                                days > 0 -> "还有 $days 天"
+                                else -> "已过 ${-days} 天"
+                            },
+                            leadingKey = if (event.kind == EventKind.ANNIVERSARY) IconKeys.HEART else IconKeys.FLAG,
+                            leadingTint = if (event.kind == EventKind.ANNIVERSARY) {
+                                MochiTheme.colorScheme.tertiary
+                            } else {
+                                MochiTheme.colorScheme.primary
+                            },
+                            onClick = { nav.push(editRoute(event.id)) },
+                        )
+                    }
                 }
-            },
+            }
+        }
+    }
+}
+
+@Composable
+private fun MonthHeader(monthAnchor: Long, onShift: (Int) -> Unit, onToday: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = DayMath.monthLabel(monthAnchor),
+            style = MochiTheme.textStyles.navTitle,
+            modifier = Modifier.weight(1f),
+        )
+        DfTextButton(text = "今天", onClick = onToday)
+        DfIconButton(
+            key = IconKeys.CHEVRON_LEFT,
+            contentDescription = "上个月",
+            onClick = { onShift(-1) },
+        )
+        DfIconButton(
+            key = IconKeys.CHEVRON_RIGHT,
+            contentDescription = "下个月",
+            onClick = { onShift(1) },
         )
     }
 }
 
-@Composable
-private fun SectionLabel(text: String) {
-    Text(
-        text = text,
-        style = MochiTheme.textStyles.footnote,
-        color = MochiTheme.colorScheme.onSurfaceVariant,
-        modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 6.dp),
-    )
-}
-
+/**
+ * 月历网格。
+ *
+ * 库的 MochiCalendar 没有"某天有安排"的标记接口，所以这里自绘一个月网格；
+ * 尺寸沿用库的令牌（每格高度与选中圆直径），选中态、今天高亮、超范围淡化都照它的规则。
+ */
 @Composable
 private fun MonthGrid(
-    monthStart: Long,
+    monthAnchor: Long,
     selected: Long,
     today: Long,
-    marks: Map<Long, List<CalEvent>>,
+    marks: Set<Long>,
     onSelect: (Long) -> Unit,
 ) {
-    val year = DayMath.yearOf(monthStart)
-    val month = DayMath.monthOf(monthStart)
-    val leading = DayMath.dayOfWeek(monthStart) - 1
-    val days = DayMath.daysInMonth(year, month)
-    val totalCells = leading + days
-    val rows = (totalCells + 6) / 7
+    val scheme = MochiTheme.colorScheme
+    val firstCell = DayMath.startOfWeek(DayMath.startOfMonth(monthAnchor))
+    val month = DayMath.monthOf(monthAnchor)
 
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Row(modifier = Modifier.fillMaxWidth()) {
-            CalendarCells.forEach { label ->
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        Row(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
+            (1..7).forEach { day ->
                 Text(
-                    text = label,
-                    style = MochiTheme.textStyles.footnote.copy(
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                    ),
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    text = "周" + listOf("一", "二", "三", "四", "五", "六", "日")[day - 1],
+                    style = MochiTheme.textStyles.footnote.copy(textAlign = TextAlign.Center),
+                    color = scheme.onSurfaceVariant,
                     modifier = Modifier.weight(1f),
+                    maxLines = 1,
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
-        repeat(rows) { row ->
-            Row(modifier = Modifier.fillMaxWidth()) {
-                repeat(7) { col ->
-                    val index = row * 7 + col
-                    val dayIndex = index - leading + 1
-                    if (dayIndex in 1..days) {
-                        val date = monthStart + (dayIndex - 1)
-                        DayCell(
-                            day = dayIndex,
-                            selected = date == selected,
-                            today = date == today,
-                            hasItems = marks[date].orEmpty().isNotEmpty(),
-                            hasBlock = marks[date].orEmpty().any { it.kind == EventKind.BLOCK },
-                            modifier = Modifier.weight(1f),
-                            onClick = { onSelect(date) },
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
+        (0 until 6).forEach { week ->
+            Row(Modifier.fillMaxWidth()) {
+                (0 until 7).forEach { index ->
+                    val day = firstCell + week * 7L + index
+                    val inMonth = DayMath.monthOf(day) == month
+                    val isSelected = day == selected
+                    val isToday = day == today
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(44.dp)
+                            .clickable { onSelect(day) },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(36.dp)
+                                .clip(CircleShape)
+                                .background(if (isSelected) scheme.primary else Color.Transparent),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text(
+                                text = DayMath.dayOfMonth(day).toString(),
+                                style = MochiTheme.textStyles.body,
+                                color = when {
+                                    isSelected -> scheme.onPrimary
+                                    !inMonth -> scheme.onSurfaceVariant.copy(alpha = 0.35f)
+                                    isToday -> scheme.primary
+                                    else -> scheme.onSurface
+                                },
+                                maxLines = 1,
+                            )
+                        }
+                        if (day in marks && !isSelected) {
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .padding(bottom = 5.dp)
+                                    .size(4.dp)
+                                    .clip(CircleShape)
+                                    .background(scheme.primary),
+                            )
+                        }
                     }
                 }
             }
@@ -365,362 +348,355 @@ private fun MonthGrid(
 @Composable
 private fun WeekStrip(
     anchor: Long,
-    today: Long,
-    marks: Map<Long, List<CalEvent>>,
+    selected: Long,
+    marks: Set<Long>,
     onSelect: (Long) -> Unit,
 ) {
+    val scheme = MochiTheme.colorScheme
     val start = DayMath.startOfWeek(anchor)
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (i in 0 until 7) {
-            val date = start + i
+    Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
+        (0 until 7).forEach { index ->
+            val day = start + index
+            val isSelected = day == selected
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .clickable { onSelect(date) }
+                    .clickable { onSelect(day) }
                     .padding(vertical = 6.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
-                    text = DayMath.weekdayLabel(date).removePrefix("周"),
+                    text = listOf("一", "二", "三", "四", "五", "六", "日")[index],
                     style = MochiTheme.textStyles.footnote,
-                    color = MochiTheme.colorScheme.onSurfaceVariant,
+                    color = scheme.onSurfaceVariant,
                 )
                 Spacer(Modifier.height(6.dp))
                 Box(
                     modifier = Modifier
-                        .size(34.dp)
-                        .background(
-                            color = when {
-                                date == anchor -> MochiTheme.colorScheme.primary
-                                else -> Color.Transparent
-                            },
-                            shape = MochiTheme.shapes.full,
-                        ),
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(if (isSelected) scheme.primary else Color.Transparent),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = DayMath.dayOfMonth(date).toString(),
-                        style = MochiTheme.textStyles.subhead,
-                        color = if (date == anchor) {
-                            MochiTheme.colorScheme.onPrimary
-                        } else if (date == today) {
-                            MochiTheme.colorScheme.primary
-                        } else {
-                            MochiTheme.colorScheme.onSurface
-                        },
+                        text = DayMath.dayOfMonth(day).toString(),
+                        style = MochiTheme.textStyles.body,
+                        color = if (isSelected) scheme.onPrimary else scheme.onSurface,
                     )
                 }
                 Spacer(Modifier.height(4.dp))
-                Box(modifier = Modifier.size(4.dp)) {
-                    if (marks[date].orEmpty().isNotEmpty()) {
-                        Box(
-                            modifier = Modifier
-                                .size(4.dp)
-                                .background(MochiTheme.colorScheme.primary, MochiTheme.shapes.full),
-                        )
-                    }
-                }
+                DfDot(if (day in marks) scheme.primary else Color.Transparent, size = 4.dp)
             }
         }
     }
 }
 
+/** 一条安排：时间块用实心竖条，事件用空心点，靠形状区分而不只靠颜色。 */
 @Composable
-private fun DayCell(
-    day: Int,
-    selected: Boolean,
-    today: Boolean,
-    hasItems: Boolean,
-    hasBlock: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit,
-) {
+private fun AgendaRow(entry: AgendaEntry, onClick: () -> Unit) {
     val scheme = MochiTheme.colorScheme
-    Column(
-        modifier = modifier
-            .clickable { onClick() }
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(34.dp)
-                .background(
-                    color = if (selected) scheme.primary else Color.Transparent,
-                    shape = MochiTheme.shapes.full,
-                ),
-            contentAlignment = Alignment.Center,
-        ) {
-            Text(
-                text = day.toString(),
-                style = MochiTheme.textStyles.subhead,
-                color = when {
-                    selected -> scheme.onPrimary
-                    today -> scheme.primary
-                    else -> scheme.onSurface
-                },
-            )
-        }
-        Spacer(Modifier.height(3.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-            if (hasBlock) {
-                Box(Modifier.size(4.dp).background(scheme.tertiary, MochiTheme.shapes.full))
-            }
-            if (hasItems) {
-                Box(Modifier.size(4.dp).background(scheme.primary, MochiTheme.shapes.full))
-            }
-        }
-    }
-}
-
-@Composable
-private fun BlockRow(block: CalEvent, onClick: () -> Unit) {
-    val scheme = MochiTheme.colorScheme
+    val isBlock = entry.kind == AgendaKind.BLOCK
+    val accent = if (isBlock) scheme.tertiary else scheme.primary
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
             modifier = Modifier
                 .width(4.dp)
                 .height(34.dp)
-                .background(scheme.tertiary, MochiTheme.shapes.full),
+                .clip(CircleShape)
+                .background(if (isBlock) accent else accent.copy(alpha = 0.35f)),
         )
         Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = block.title, style = MochiTheme.textStyles.body, maxLines = 1)
+        Column(Modifier.weight(1f)) {
             Text(
-                text = timeRange(block),
-                style = MochiTheme.textStyles.footnote,
-                color = scheme.onSurfaceVariant,
-            )
-        }
-        DfBadge(text = "时间块", color = scheme.tertiary)
-    }
-}
-
-@Composable
-private fun EventRow(event: CalEvent, onClick: () -> Unit) {
-    val scheme = MochiTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier
-                .width(4.dp)
-                .height(34.dp)
-                .background(scheme.primary, MochiTheme.shapes.full),
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = event.title, style = MochiTheme.textStyles.body, maxLines = 1)
-            Text(
-                text = if (event.startMinute != null) {
-                    timeRange(event)
-                } else {
-                    event.notes.ifBlank { "全天" }
-                },
-                style = MochiTheme.textStyles.footnote,
-                color = scheme.onSurfaceVariant,
+                text = entry.title,
+                style = MochiTheme.textStyles.body,
                 maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
             )
-        }
-    }
-}
-
-@Composable
-private fun CountdownRow(event: CalEvent, today: Long, onClick: () -> Unit) {
-    val scheme = MochiTheme.colorScheme
-    val diff = event.dateEpoch - today
-    val badgeText = when {
-        diff == 0L -> "就是今天"
-        diff > 0 -> "D-$diff"
-        else -> "已过 ${-diff} 天"
-    }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        DfIcon(
-            key = if (event.kind == EventKind.DDAY) IconKeys.TARGET else IconKeys.HEART,
-            size = 18.dp,
-            tint = if (event.kind == EventKind.DDAY) scheme.primary else scheme.tertiary,
-        )
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = event.title, style = MochiTheme.textStyles.body, maxLines = 1)
             Text(
-                text = DayMath.dateLabel(event.dateEpoch),
+                text = timeRange(entry),
                 style = MochiTheme.textStyles.footnote,
                 color = scheme.onSurfaceVariant,
             )
         }
-        DfBadge(
-            text = badgeText,
-            color = if (diff >= 0) scheme.primary else scheme.onSurfaceVariant,
-        )
+        DfBadge(text = entry.kind.label, color = accent)
     }
 }
 
-private fun timeRange(event: CalEvent): String {
-    val start = event.startMinute?.let { DayMath.minuteLabel(it) } ?: "--:--"
-    val end = event.endMinute?.let { DayMath.minuteLabel(it) }
-    return if (end != null) "$start – $end" else start
+private fun timeRange(entry: AgendaEntry): String {
+    val start = entry.timeMinute
+    val end = entry.endMinute
+    return when {
+        start != null && end != null -> "${DayMath.minuteLabel(start)} – ${DayMath.minuteLabel(end)}"
+        start != null -> DayMath.minuteLabel(start)
+        else -> "全天"
+    }
 }
 
-private fun shiftMonth(monthStart: Long, delta: Int): Long {
-    val year = DayMath.yearOf(monthStart)
-    val month = DayMath.monthOf(monthStart)
-    var newMonth = month + delta
-    var newYear = year
-    if (newMonth < 1) {
-        newMonth = 12
-        newYear -= 1
-    } else if (newMonth > 12) {
-        newMonth = 1
-        newYear += 1
-    }
-    return DayMath.epochDay(newYear, newMonth, 1)
-}
+/* ------------------------------------------------------------------ 编辑（整页） */
 
 @Composable
-private fun EventEditorSheet(
-    initial: CalEvent?,
-    defaultDate: Long,
-    onDismiss: () -> Unit,
-    onSave: (CalEvent) -> Unit,
-    onDelete: (() -> Unit)?,
+private fun EventEditorPage(
+    nav: TabNav,
+    repository: CalendarRepository,
+    agenda: AgendaService,
+    eventId: Long,
 ) {
-    var title by remember { mutableStateOf(initial?.title ?: "") }
-    var notes by remember { mutableStateOf(initial?.notes ?: "") }
-    var kind by remember { mutableStateOf(initial?.kind ?: EventKind.EVENT) }
-    var date by remember { mutableStateOf(initial?.dateEpoch ?: defaultDate) }
-    var startMinute by remember { mutableStateOf(initial?.startMinute) }
-    var endMinute by remember { mutableStateOf(initial?.endMinute) }
-    var showDatePicker by remember { mutableStateOf(false) }
-    var timeTarget by remember { mutableStateOf(0) } // 0 不显示 1 开始 2 结束
+    // 路由 calendar/edit/new-date-<epochDay> 表示"在某天新建"
+    val newDate = nav.route.substringAfter("new-date-", "").toLongOrNull()
+    val existing = remember(eventId) { repository.cached().firstOrNull { it.id == eventId } }
+    val scope = rememberCoroutineScope()
 
-    DfSheet(
-        visible = true,
-        onDismiss = onDismiss,
-        title = if (initial == null) "新建" else "编辑",
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState()),
-        ) {
-            DfTextField(value = title, onValueChange = { title = it }, placeholder = "标题")
-            Spacer(Modifier.height(10.dp))
-            DfTextField(
-                value = notes,
-                onValueChange = { notes = it },
-                placeholder = "备注（可选）",
-                singleLine = false,
-                maxLines = 3,
-            )
+    var kind by remember(eventId) {
+        mutableStateOf(existing?.kind ?: EventKind.EVENT)
+    }
+    var title by remember(eventId) { mutableStateOf(existing?.title.orEmpty()) }
+    var notes by remember(eventId) { mutableStateOf(existing?.notes.orEmpty()) }
+    var date by remember(eventId) { mutableStateOf(existing?.dateEpoch ?: newDate ?: DayMath.today()) }
+    var startMinute by remember(eventId) { mutableStateOf(existing?.startMinute ?: 9 * 60) }
+    var endMinute by remember(eventId) { mutableStateOf(existing?.endMinute ?: 10 * 60) }
+    var yearly by remember(eventId) { mutableStateOf(existing?.yearly ?: false) }
+    var taskKey by remember(eventId) { mutableStateOf(existing?.taskKey) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
-            Spacer(Modifier.height(14.dp))
-            DfSegmented(
-                items = EventKind.entries.map { it.label },
-                selectedIndex = EventKind.entries.indexOf(kind),
-                onSelect = { kind = EventKind.entries[it] },
-            )
+    val revision by agenda.revision.collectAsState()
+    val tasks = remember(revision) { agenda.tasks() }
 
-            Spacer(Modifier.height(14.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                DfTonalButton(
-                    text = DayMath.dateLabel(date),
-                    onClick = { showDatePicker = !showDatePicker },
-                )
-                Spacer(Modifier.width(8.dp))
-                DfTextButton(
-                    text = "今天",
-                    onClick = { date = DayMath.today() },
-                )
-            }
-            if (showDatePicker) {
-                Spacer(Modifier.height(8.dp))
-                MochiDatePicker(
-                    date = MochiDate(
-                        DayMath.yearOf(date),
-                        DayMath.monthOf(date),
-                        DayMath.dayOfMonth(date),
+    DfFormPage(
+        title = if (eventId == 0L) "新建安排" else "编辑安排",
+        onBack = { nav.pop() },
+        saveEnabled = title.isNotBlank(),
+        onSave = {
+            scope.launch {
+                repository.save(
+                    CalEvent(
+                        id = existing?.id ?: 0,
+                        title = title.trim(),
+                        notes = notes,
+                        dateEpoch = date,
+                        startMinute = if (kind.timed) startMinute else null,
+                        endMinute = if (kind.timed) endMinute else null,
+                        kind = kind,
+                        colorArgb = existing?.colorArgb,
+                        taskSource = taskKey?.substringBeforeLast(':')?.takeIf { taskKey != null },
+                        taskId = taskKey?.substringAfterLast(':')?.toLongOrNull(),
+                        yearly = yearly,
+                        createdAt = existing?.createdAt ?: System.currentTimeMillis(),
+                        updatedAt = System.currentTimeMillis(),
                     ),
-                    onDateChange = { picked ->
-                        date = DayMath.epochDay(picked.year, picked.month, picked.day)
-                    },
                 )
+                agenda.notifyChanged()
+                nav.pop()
             }
-
-            if (kind == EventKind.EVENT || kind == EventKind.BLOCK) {
-                Spacer(Modifier.height(14.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    DfTonalButton(
-                        text = startMinute?.let { DayMath.minuteLabel(it) } ?: "开始时间",
-                        onClick = { timeTarget = if (timeTarget == 1) 0 else 1 },
-                    )
-                    if (kind == EventKind.BLOCK) {
-                        Spacer(Modifier.width(8.dp))
-                        DfTonalButton(
-                            text = endMinute?.let { DayMath.minuteLabel(it) } ?: "结束时间",
-                            onClick = { timeTarget = if (timeTarget == 2) 0 else 2 },
-                        )
-                    }
-                }
-                if (timeTarget != 0) {
-                    Spacer(Modifier.height(8.dp))
-                    val minute = if (timeTarget == 1) startMinute else endMinute
-                    MochiTimePicker(
-                        time = minute?.let { MochiTime(it / 60, it % 60) } ?: MochiTime(9, 0),
-                        onTimeChange = { picked ->
-                            val value = picked.hour * 60 + picked.minute
-                            if (timeTarget == 1) startMinute = value else endMinute = value
+        },
+    ) {
+        dfSection(
+            key = "kind",
+            header = "类型",
+            footer = when (kind) {
+                EventKind.BLOCK -> "时间块表示一段被占住的时间，在日历里用实心竖条标记。"
+                EventKind.EVENT -> "事件是有开始时间的安排，用空心点标记。"
+                EventKind.DDAY -> "倒数日只记日期，不占时段，按天倒着数。"
+                EventKind.ANNIVERSARY -> "纪念日只记日期，可以每年重复出现。"
+            },
+        ) {
+            row(key = "kind-seg") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp)) {
+                    DfSegmented(
+                        items = EventKind.entries.map { it.label },
+                        selectedIndex = EventKind.entries.indexOf(kind),
+                        onSelect = { index ->
+                            kind = EventKind.entries[index]
+                            if (kind.recurringYearly) yearly = true
                         },
                     )
                 }
             }
+        }
 
-            Spacer(Modifier.height(20.dp))
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                if (onDelete != null) {
-                    DfTextButton(text = "删除", onClick = onDelete, destructive = true)
-                    Spacer(Modifier.weight(1f))
-                }
-                DfTextButton(text = "取消", onClick = onDismiss)
-                Spacer(Modifier.width(8.dp))
-                DfTonalButton(
-                    text = "保存",
-                    enabled = title.isNotBlank(),
-                    onClick = {
-                        onSave(
-                            CalEvent(
-                                id = initial?.id ?: 0L,
-                                title = title.trim(),
-                                notes = notes.trim(),
-                                dateEpoch = date,
-                                startMinute = startMinute,
-                                endMinute = endMinute,
-                                kind = kind,
-                                colorArgb = initial?.colorArgb,
-                                createdAt = initial?.createdAt ?: System.currentTimeMillis(),
-                            ),
-                        )
-                    },
+        dfSection(key = "basic") {
+            row(key = "title") {
+                MochiListTextFieldRow(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = "标题",
+                    placeholder = "要安排什么",
                 )
             }
-            Spacer(Modifier.height(24.dp))
+            row(key = "notes") {
+                MochiListTextFieldRow(
+                    value = notes,
+                    onValueChange = { notes = it },
+                    label = "备注",
+                    placeholder = "可留空",
+                    singleLine = false,
+                    maxLines = 3,
+                )
+            }
+        }
+
+        dfSection(key = "when", header = "时间") {
+            row(key = "date-picker") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 8.dp)) {
+                    MochiDatePicker(
+                        date = date.toMochiDate(),
+                        onDateChange = { date = DayMath.epochDay(it.year, it.month, it.day) },
+                    )
+                }
+            }
+            if (kind.timed) {
+                row(key = "start") {
+                    DfRow(
+                        title = "开始",
+                        value = DayMath.minuteLabel(startMinute),
+                        leadingKey = IconKeys.CLOCK,
+                    )
+                }
+                row(key = "start-picker") {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        MochiTimePicker(
+                            time = MochiTime(startMinute / 60, startMinute % 60),
+                            onTimeChange = { startMinute = it.hour * 60 + it.minute },
+                        )
+                    }
+                }
+                row(key = "end") {
+                    DfRow(
+                        title = "结束",
+                        value = DayMath.minuteLabel(endMinute),
+                        leadingKey = IconKeys.CLOCK,
+                    )
+                }
+                row(key = "end-picker") {
+                    Column(Modifier.fillMaxWidth().padding(horizontal = 4.dp)) {
+                        MochiTimePicker(
+                            time = MochiTime(endMinute / 60, endMinute % 60),
+                            onTimeChange = { endMinute = it.hour * 60 + it.minute },
+                        )
+                    }
+                }
+            }
+            row(key = "yearly") {
+                DfRow(
+                    title = "每年重复",
+                    subtitle = "到每年的这一天自动出现",
+                    trailing = { MochiSwitch(checked = yearly, onCheckedChange = { yearly = it }) },
+                )
+            }
+        }
+
+        dfSection(
+            key = "task-link",
+            header = "关联任务",
+            footer = "关联的是任务本身，任务改名这里会跟着变；任务删掉后这里会显示没有关联。",
+        ) {
+            row(key = "task") {
+                val options = listOf("不关联") + tasks.map { it.title }
+                val index = if (taskKey == null) {
+                    0
+                } else {
+                    tasks.indexOfFirst { it.key == taskKey }.let { if (it < 0) 0 else it + 1 }
+                }
+                MochiListPickerRow(
+                    title = "任务",
+                    options = persistentListOf(*options.toTypedArray()),
+                    selectedIndex = index,
+                    onSelect = { i -> taskKey = if (i == 0) null else tasks.getOrNull(i - 1)?.key },
+                )
+            }
+        }
+
+        if (eventId != 0L) {
+            item(key = "delete") {
+                Column(Modifier.fillMaxWidth().padding(16.dp)) {
+                    DfTextButton(
+                        text = "删除这条安排",
+                        destructive = true,
+                        onClick = { confirmDelete = true },
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    DfNote("只删这一条安排，关联的任务不受影响。")
+                }
+            }
         }
     }
+
+    if (confirmDelete) {
+        DfConfirmDialog(
+            visible = true,
+            title = "删除「${existing?.title.orEmpty()}」？",
+            message = "这条安排会被永久删除，无法恢复。",
+            confirmLabel = "永久删除",
+            onConfirm = {
+                confirmDelete = false
+                scope.launch {
+                    repository.delete(eventId)
+                    agenda.notifyChanged()
+                    nav.pop()
+                }
+            },
+            onDismiss = { confirmDelete = false },
+        )
+    }
+}
+
+/* ------------------------------------------------------------------ 计算 */
+
+private fun Long.toMochiDate(): MochiDate {
+    val (y, m, d) = DayMath.civil(this)
+    return MochiDate(y, m, d)
+}
+
+private fun shiftMonth(anchor: Long, delta: Int): Long {
+    val (y, m, _) = DayMath.civil(anchor)
+    var year = y
+    var month = m + delta
+    if (month < 1) {
+        month = 12
+        year--
+    } else if (month > 12) {
+        month = 1
+        year++
+    }
+    return DayMath.epochDay(year, month, 1)
+}
+
+/** 当前月里有安排的日期（含每年重复的纪念日） */
+private fun markedDays(events: List<CalEvent>, monthAnchor: Long): Set<Long> {
+    val first = DayMath.startOfMonth(monthAnchor)
+    val days = DayMath.daysInMonth(DayMath.yearOf(monthAnchor), DayMath.monthOf(monthAnchor))
+    val last = first + days - 1
+    val marks = mutableSetOf<Long>()
+    events.forEach { event ->
+        if (event.dateEpoch in first..last) marks += event.dateEpoch
+        if (event.yearly) {
+            val (_, month, day) = DayMath.civil(event.dateEpoch)
+            if (month == DayMath.monthOf(monthAnchor)) {
+                val candidate = DayMath.epochDay(DayMath.yearOf(monthAnchor), month, day)
+                if (candidate in first..last) marks += candidate
+            }
+        }
+    }
+    return marks
+}
+
+/** 最近的倒数日与纪念日（按距今绝对天数排序，取前 5 个） */
+private fun upcomingCountdowns(events: List<CalEvent>, today: Long): List<Pair<CalEvent, Long>> =
+    events
+        .filter { it.kind == EventKind.DDAY || it.kind == EventKind.ANNIVERSARY }
+        .map { event -> event to (actualDate(event, today) - today) }
+        .sortedBy { kotlin.math.abs(it.second) }
+        .take(5)
+
+/** 每年重复的纪念日按"今年那一天"算，还没到就按今年的，已过就按明年的。 */
+private fun actualDate(event: CalEvent, today: Long): Long {
+    if (!event.yearly) return event.dateEpoch
+    val (_, month, day) = DayMath.civil(event.dateEpoch)
+    val thisYear = DayMath.epochDay(DayMath.yearOf(today), month, day)
+    return if (thisYear >= today) thisYear else DayMath.epochDay(DayMath.yearOf(today) + 1, month, day)
 }

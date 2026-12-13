@@ -51,6 +51,12 @@ class DayformEngine(context: Context) {
         manager.boot(suppliers)
     }
 
+    /**
+     * 重试加载失败的插件。用户在"主页面没有加载完整"的界面上点重新加载时走这里：
+     * 已经正常工作的插件不会被重启，也不会碰任何数据。
+     */
+    fun retryBoot() = manager.retryFailed()
+
     fun enable(id: PluginId) = manager.enable(id)
 
     fun disable(id: PluginId) = manager.disable(id)
